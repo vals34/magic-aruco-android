@@ -119,7 +119,7 @@ Recommandation : prototyper l'encodage avec **Transformer / MediaCodec** ; ne ga
 - **FFmpegKit.** Dépendance native lourde, historique juridique / patents évoqué par l'auteur lors du retrait, forks communautaires à auditer (licence LGPL du `full`, mises à jour sécu, pages 16 Ko). Préférer Transformer dès que possible.
 - **Secret de l'effet.** Ne pas versionner les rushs ni les captures de show. Attention aux logs qui reproduiraient le contenu de la prédiction.
 - **OpenCV AAR.** `org.opencv:opencv` sur Maven Central fournit le module principal (ArUco est dans `objdetect` depuis OpenCV 4.7). Vérifier au premier sync que `ArucoDetector` est bien présent dans l'AAR 4.14.0 ; sinon basculer sur le SDK Android officiel ou un build avec contrib.
-- **Pas de wrapper Gradle** dans ce dépôt : la première compilation devra le générer (Android Studio ou `gradle wrapper`).
+- Le wrapper Gradle **8.11.1** est versionné (`./gradlew`) ; AGP 8.8.2 est compatible avec cette version.
 
 ## Hors périmètre du squelette
 

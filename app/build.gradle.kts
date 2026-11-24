@@ -37,6 +37,13 @@ android {
     buildFeatures {
         viewBinding = true
     }
+
+    // OpenCV et FFmpegKit embarquent chacun un libc++_shared.so.
+    packaging {
+        jniLibs {
+            pickFirsts += "lib/**/libc++_shared.so"
+        }
+    }
 }
 
 dependencies {

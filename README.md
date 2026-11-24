@@ -35,6 +35,8 @@ magic-aruco-android/
 ├── ARCHITECTURE.md
 ├── settings.gradle.kts
 ├── build.gradle.kts
+├── gradlew
+├── gradle/wrapper/
 ├── gradle/libs.versions.toml
 ├── app/
 │   ├── build.gradle.kts
@@ -54,27 +56,23 @@ magic-aruco-android/
 ## Prérequis et compilation
 
 - JDK **17**
-- Android Studio avec **SDK 35** (compileSdk / targetSdk 35, minSdk 26)
-- Android Gradle Plugin 8.8.2 (Kotlin 2.1.10) — versions pinées dans `gradle/libs.versions.toml`
+- Android SDK **35** (platforms + build-tools) — via Android Studio, ou les command-line tools
+- Android Gradle Plugin 8.8.2 (Kotlin 2.1.10) et Gradle **8.11.1** via le wrapper — versions pinées dans `gradle/libs.versions.toml` et `gradle/wrapper/gradle-wrapper.properties`
 
-**Pas de Gradle Wrapper** dans ce squelette (`gradle-wrapper.jar` non inclus). Pour compiler :
-
-1. Ouvrir le dossier dans Android Studio : l'IDE proposera de générer le wrapper.
-2. Ou, si Gradle est installé localement :
+Le wrapper Gradle est inclus (`./gradlew`). Depuis la racine du dépôt :
 
 ```bash
-gradle wrapper --gradle-version 8.11.1
 ./gradlew :app:assembleDebug
 ```
 
-Le projet n'a **pas été compilé** dans cet environnement (pas de SDK Android ni de wrapper). C'est un point de départ, pas un APK jouable.
+Sous Android Studio : ouvrir le dossier et lancer un Run / Build habituel. Pointer `sdk.dir` dans un `local.properties` local (non versionné) si le SDK n'est pas détecté automatiquement.
 
 Dépendances principales (Maven Central / Google) :
 
 | Lib | Rôle |
 |---|---|
 | `org.opencv:opencv:4.14.0` | Détection ArUco, homographie, warp, filtres |
-| Media3 ExoPlayer + UI + Transformer `1.11.1` | Lecture et, à terme, encodage / composition |
+| Media3 ExoPlayer + UI + Transformer `1.9.4` (dernier 1.x compatible compileSdk 35 ; 1.10+ exige API 36) | Lecture et, à terme, encodage / composition |
 | `dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.9` | Encodage FFmpeg (fork, voir ci-dessous) |
 | Kotlin coroutines, AndroidX Core / AppCompat / Material | Socle UI et asynchrone |
 
@@ -88,7 +86,7 @@ python tools/generate_markers.py --out app/src/main/assets/markers
 
 ## Statut
 
-**Squelette** (novembre 2026). Packages, manifest, Gradle et documentation sont en place. Les classes Kotlin sont des stubs commentés (TODO) : pas de détection réelle, pas de rendu, pas de lecture d'un fichier produit.
+**Squelette** (novembre 2026). Packages, manifest, Gradle wrapper et documentation sont en place. Les classes Kotlin sont des stubs commentés (TODO) : pas de détection réelle, pas de rendu, pas de lecture d'un fichier produit.
 
 ## Feuille de route
 
