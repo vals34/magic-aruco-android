@@ -1,58 +1,151 @@
 package com.vals34.magic.video
 
+import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.MatOfPoint2f
+import org.opencv.core.Point
+import org.opencv.core.Size
+import org.opencv.core.TermCriteria
+import org.opencv.imgproc.Imgproc
 import org.opencv.objdetect.ArucoDetector
 import org.opencv.objdetect.DetectorParameters
 import org.opencv.objdetect.Dictionary
 import org.opencv.objdetect.Objdetect
 
 /**
- * Détection ArUco image par image, avec lissage temporel des coins.
+ * Détection ArUco avec buffers [Mat] réutilisés, détection sur une pyramide
+ * réduite, raffinement sub-pixel sur l'image pleine, puis lissage One Euro
+ * et interpolation courte en cas de perte.
  *
  * Dictionnaire par défaut : [Objdetect.DICT_6X6_250] (voir ARCHITECTURE.md).
- * [Objdetect.DICT_4X4_50] est l'alternative si les marqueurs sont petits ou très flous.
- *
- * TODO:
- *  - filtre de Kalman (ou EMA) sur les 4 coins de chaque id suivi ;
- *  - interpolation / extrapolation pendant les frames où le marqueur est perdu ;
- *  - estimation du flou de mouvement à partir du déplacement inter-frames ;
- *  - rejet des faux positifs (aire min, consistance temporelle, reprojection).
  */
 class MarkerTracker(
     dictionaryId: Int = Objdetect.DICT_6X6_250,
+    private val maxDetectWidth: Int = DEFAULT_DETECT_WIDTH,
 ) {
     private val dictionary: Dictionary = Objdetect.getPredefinedDictionary(dictionaryId)
     private val detector: ArucoDetector = ArucoDetector(dictionary, DetectorParameters())
+    private val term = TermCriteria(TermCriteria.EPS + TermCriteria.MAX_ITER, 20, 0.03)
 
-    // TODO: état Kalman / EMA indexé par markerId.
-    private val lastCorners: MutableMap<Int, List<Float>> = mutableMapOf()
+    private val graySmall = Mat()
+    private val idsMat = Mat()
+    private val cornersBuf = ArrayList<Mat>()
+    private val smoothers = mutableMapOf<Int, CornerSmoother>()
 
-    fun detect(grayFrame: Mat): List<DetectedMarker> {
-        val corners = ArrayList<Mat>()
-        val ids = Mat()
-        detector.detectMarkers(grayFrame, corners, ids)
-
-        val detected = mutableListOf<DetectedMarker>()
-        if (ids.empty()) {
-            // TODO: interpoler à partir de lastCorners si le gap est court.
-            return detected
+    /**
+     * [grayFull] doit être une image en niveaux de gris (CV_8UC1), déjà allouée
+     * et réutilisée par l'appelant. [timestampSec] sert au filtre temporel.
+     */
+    fun track(grayFull: Mat, timestampSec: Double): List<DetectedMarker> {
+        val fullWidth = grayFull.cols().coerceAtLeast(1)
+        val fullHeight = grayFull.rows().coerceAtLeast(1)
+        val scale = if (fullWidth > maxDetectWidth) {
+            fullWidth.toDouble() / maxDetectWidth
+        } else {
+            1.0
         }
-        for (i in 0 until ids.rows()) {
-            val id = ids.get(i, 0)[0].toInt()
-            // TODO: extraire les 4 coins (x, y) depuis corners[i], lisser, stocker.
-            detected += DetectedMarker(id = id, cornersXy = emptyList(), interpolated = false)
+
+        val detectSrc = if (scale > 1.0) {
+            val smallW = (fullWidth / scale).toInt().coerceAtLeast(1)
+            val smallH = (fullHeight / scale).toInt().coerceAtLeast(1)
+            Imgproc.resize(grayFull, graySmall, Size(smallW.toDouble(), smallH.toDouble()))
+            graySmall
+        } else {
+            grayFull
         }
-        return detected
+
+        releaseCornerMats()
+        idsMat.create(0, 0, CvType.CV_32SC1)
+        detector.detectMarkers(detectSrc, cornersBuf, idsMat)
+
+        val seen = HashSet<Int>()
+        val result = ArrayList<DetectedMarker>()
+        if (!idsMat.empty()) {
+            for (i in 0 until idsMat.rows()) {
+                val id = idsMat.get(i, 0)[0].toInt()
+                val raw = readCorners(cornersBuf[i], scale.toFloat())
+                val refined = refineSubPixel(grayFull, raw)
+                val smoother = smoothers.getOrPut(id) { CornerSmoother() }
+                val smoothed = smoother.observe(refined, timestampSec)
+                seen += id
+                result += DetectedMarker(id, smoothed, interpolated = false)
+            }
+        }
+
+        val lost = smoothers.keys.filter { it !in seen }
+        for (id in lost) {
+            val held = smoothers[id]?.holdOrInterpolate(timestampSec)
+            if (held != null) {
+                result += DetectedMarker(id, held, interpolated = true)
+            } else {
+                smoothers.remove(id)?.reset()
+            }
+        }
+        return result
     }
 
     fun release() {
-        // TODO: libérer les Mat réutilisées (pool) si on en ajoute.
+        releaseCornerMats()
+        graySmall.release()
+        idsMat.release()
+        smoothers.values.forEach { it.reset() }
+        smoothers.clear()
+    }
+
+    private fun refineSubPixel(grayFull: Mat, cornersXy: List<Float>): List<Float> {
+        val points = Array(4) { i ->
+            Point(cornersXy[i * 2].toDouble(), cornersXy[i * 2 + 1].toDouble())
+        }
+        val mat = MatOfPoint2f(*points)
+        return try {
+            Imgproc.cornerSubPix(
+                grayFull,
+                mat,
+                Size(5.0, 5.0),
+                Size(-1.0, -1.0),
+                term,
+            )
+            val out = mat.toArray()
+            List(8) { idx ->
+                val p = out[idx / 2]
+                if (idx % 2 == 0) p.x.toFloat() else p.y.toFloat()
+            }
+        } catch (_: Exception) {
+            cornersXy
+        } finally {
+            mat.release()
+        }
+    }
+
+    private fun readCorners(cornerMat: Mat, scale: Float): List<Float> {
+        val out = MutableList(8) { 0f }
+        for (i in 0 until 4) {
+            val data = when {
+                cornerMat.rows() == 1 && cornerMat.cols() >= 4 -> cornerMat.get(0, i)
+                cornerMat.cols() == 1 && cornerMat.rows() >= 4 -> cornerMat.get(i, 0)
+                else -> cornerMat.get(0, i) ?: cornerMat.get(i, 0)
+            } ?: continue
+            out[i * 2] = data[0].toFloat() * scale
+            out[i * 2 + 1] = data[1].toFloat() * scale
+        }
+        return out
+    }
+
+    private fun releaseCornerMats() {
+        for (mat in cornersBuf) {
+            mat.release()
+        }
+        cornersBuf.clear()
+    }
+
+    companion object {
+        const val DEFAULT_DETECT_WIDTH: Int = 640
     }
 }
 
 data class DetectedMarker(
     val id: Int,
-    /** 8 floats : x0,y0,x1,y1,x2,y2,x3,y3 en pixels image, déjà lissés si possible. */
+    /** 8 floats : x0,y0,x1,y1,x2,y2,x3,y3 en pixels image pleine, déjà lissés. */
     val cornersXy: List<Float>,
     val interpolated: Boolean,
 )

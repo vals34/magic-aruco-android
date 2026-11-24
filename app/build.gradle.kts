@@ -6,22 +6,38 @@ plugins {
 android {
     namespace = "com.vals34.magic"
     compileSdk = 35
+    // NDK optionnel : présent sur la machine de build, pas imposé en CI.
+    val ndkDir = System.getenv("ANDROID_HOME")?.let { "$it/ndk/27.2.12479018" }
+    if (ndkDir != null && file(ndkDir).isDirectory) {
+        ndkVersion = "27.2.12479018"
+    }
 
     defaultConfig {
         applicationId = "com.vals34.magic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-skeleton"
+        versionCode = 2
+        versionName = "0.2.0-skeleton"
+    }
+
+    signingConfigs {
+        // Permet assembleRelease sans keystore de prod. À remplacer avant un sideload « show ».
+        getByName("debug")
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        debug {
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 
@@ -36,13 +52,31 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 
-    // OpenCV et FFmpegKit embarquent chacun un libc++_shared.so.
+    // Cible principale : Moto G Stylus 2022 (arm64). armeabi-v7a en split optionnel
+    // pour un éventuel appareil plus ancien, pas de x86 (émulateur uniquement).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
+
     packaging {
         jniLibs {
-            pickFirsts += "lib/**/libc++_shared.so"
+            useLegacyPackaging = false
         }
+        resources {
+            excludes += setOf("META-INF/LICENSE", "META-INF/LICENSE.txt", "META-INF/NOTICE", "META-INF/NOTICE.txt")
+        }
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 }
 
@@ -52,19 +86,18 @@ dependencies {
     implementation(libs.google.material)
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.constraintlayout)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.service)
+    implementation(libs.androidx.work.runtime.ktx)
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
-    // Encodage / composition alternative à FFmpegKit (préférable à long terme).
     implementation(libs.androidx.media3.transformer)
 
     implementation(libs.opencv)
 
-    // Fork maintenu de FFmpegKit (même package com.arthenica.ffmpegkit que l'upstream retiré).
-    // Si la dépendance pose problème (taille APK, licence, 16 Ko pages), basculer
-    // uniquement sur Media3 Transformer / MediaCodec — voir ARCHITECTURE.md.
-    implementation(libs.ffmpegkit.full)
-
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
+
+    testImplementation(libs.junit)
 }

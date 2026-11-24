@@ -55,7 +55,7 @@ flowchart TB
   Warp --> Motion[Flou de mouvement<br/>selon displacement]
   Decode --> Compose[Composition + audio d'origine]
   Motion --> Compose
-  Compose --> Encode[Encodage H.264/AAC<br/>FFmpegKit fork ou MediaCodec / Transformer]
+  Compose --> Encode[Encodage H.264/AAC<br/>MediaCodec / Media3 Transformer]
   Encode --> Play[ExoPlayer Media3]
 ```
 
@@ -91,35 +91,58 @@ slot=0;type=CARD;content=As de pique
 
 À durcir : jeton partagé, accusé de réception, encodage SMS (longueur, charset).
 
-## Encodage : FFmpegKit, fork, ou MediaCodec
+## Encodage : Media3 Transformer / MediaCodec uniquement
 
-Trois options coexistent dans le squelette.
+FFmpegKit n'est **plus une dépendance** du projet.
 
-### Statut FFmpegKit (vérifié en novembre 2026)
+- L'upstream `com.arthenica:ffmpeg-kit-*` a été retiré le 6 janvier 2025, binaires Maven retirés le 1er avril 2025.
+- Le fork `dev.ffmpegkit-maintained` (évalué en 8.1.9) reste un drop-in possible, mais : APK très lourd (dizaines de Mo de `.so` FFmpeg, souvent × plusieurs ABI), licence LGPL à gérer, projet communautaire distinct de l'auteur d'origine, historique juridique évoqué lors du retrait. Sur le squelette initial, FFmpegKit + OpenCV toutes ABI produisaient ~218 Mo en debug.
+- Le chemin retenu suffit au besoin réel : décoder une frame, composer en RGBA via OpenCV, **ré-encoder en H.264** et remuxer l'audio d'origine. C'est exactement le rôle de **MediaCodec** et de **Media3 Transformer**, déjà dépendances stables, sans binaire FFmpeg à embarquer, et mieux alignés Play (pages 16 Ko, taille, licences Apache).
+- Un flavor Gradle « ffmpeg » pourrait être réintroduit plus tard *si* un filtregraph manquait vraiment. Ce n'est pas le cas aujourd'hui (le texte est rastérisé par `SlotOverlay`, pas par `drawtext`). On évite donc le poids et le risque d'une variante morte.
 
-- **Upstream retiré.** Le 6 janvier 2025, Taner Sener a annoncé la fin de [arthenica/ffmpeg-kit](https://github.com/arthenica/ffmpeg-kit/). Les binaires Maven (Android, iOS, etc.) ont été retirés selon un calendrier achevé le **1er avril 2025**. La coordonnée `com.arthenica:ffmpeg-kit-*` ne se résout plus.
-- **Fork communautaire (retenu pour le squelette).** [`dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.9`](https://github.com/ffmpegkit-maintained/ffmpeg) : drop-in (même package `com.arthenica.ffmpegkit`), SDK 35, alignement pages 16 Ko, publié sur Maven Central. Ce n'est **pas** le projet de l'auteur d'origine. Pinner la version exacte (plusieurs lignes 6.0 / 7.1 / 8.1 coexistent).
-- **FFmpegKitNext.** Continuation officielle de l'auteur, **sources uniquement** : il faut construire l'AAR localement (Nix, etc.). Plus « canonique », moins pratique pour un squelette Gradle.
-- **Media3 Transformer / MediaCodec.** Voie Android native, déjà en dépendance (`media3-transformer`). Moins souple qu'un filtregraph FFmpeg, mais pas de binaire natif FFmpeg à embarquer, meilleure intégration Play (pages 16 Ko, tailles d'APK, licenses). C'est l'alternative à privilégier si le pipeline se limite à « frames RGBA + piste audio d'origine → MP4 ».
+## Taille APK, ABI et OpenCV
 
-Recommandation : prototyper l'encodage avec **Transformer / MediaCodec** ; ne garder FFmpegKit (fork) que si un filtre ou un cas d'encodage manque vraiment (drawtext côté FFmpeg n'est d'ailleurs pas l'approche retenue : le texte est rastérisé par `SlotOverlay` puis warpé dans OpenCV).
+Cible : Moto G Stylus 2022, **arm64-v8a**, Android 11. `minSdk 26` conservé.
+
+- Splits ABI : `arm64-v8a` (principal) et `armeabi-v7a` (secours), pas d'APK universel, pas de `x86` / `x86_64` (uniquement utiles à l'émulateur, et OpenCV x86_64 pèse à lui seul ~60 Mo non compressés).
+- Release : R8 + `shrinkResources`, règles ProGuard pour OpenCV et Media3. Signature debug temporaire pour `assembleRelease`.
+- `useLegacyPackaging = false` / `extractNativeLibs=false` : les `.so` restent non compressés dans l'APK et sont chargés plus efficacement (API 23+).
+- Strip des symboles natifs via NDK 27.2.12479018 quand il est installé (optionnel en CI).
+- OpenCV : AAR officiel `org.opencv:opencv:4.14.0` (ligne 4.x, déjà validée). Il n'existe pas d'artefact Maven « modules réduits ». Un rebuild custom (`core`, `imgproc`, `objdetect`) pourrait alléger `libopencv_java4.so` (~25 Mo arm64) ; c'est reporté, car plus fragile à maintenir qu'un filtrage d'ABI pour l'instant. Pas de saut vers OpenCV 5.x (stabilité).
+
+## Versions
+
+Catalogue `gradle/libs.versions.toml` uniquement, **pas d'alpha / beta / rc**. AGP 8.8.2 + Gradle 8.11.1 + compileSdk 35. Media3 reste en **1.9.4** : à partir de 1.10 le `minCompileSdk` passe à 36, ce qui forcerait un bump d'AGP. Travail conscient, pas un oubli.
 
 ## Gestion du flou et du mouvement
 
-- **Lissage des coins.** EMA dans un premier temps (simple, latence réglable), Kalman si l'EMA sous-lisse les accélérations de caméra.
-- **Perte de marqueur.** Si le trou est court (quelques frames), interpoler / extrapoler la pose à partir de l'historique ; au-delà, fondre l'overlay (alpha) plutôt que de laisser un tag « collé » au dernier endroit.
-- **Flou de mouvement.** Estimer le déplacement des coins entre frames `t-1` et `t`, appliquer un blur directionnel (ou un accumulateur de warps intermédiaires) sur l'overlay avant composition, pour qu'il aie la même traîne que le décor.
-- **Flou optique / profondeur de champ.** Hors v1, sauf si les rushs le rendent indispensable (marqueurs volontairement un peu soft).
+- **Lissage des coins.** Filtre **One Euro** (Casiez et al.) : peu de latence sur un mouvement franc, lissage au repos. Un Kalman reste une alternative si les essais terrain le justifient.
+- **Perte de marqueur.** Hold / extrapolation linéaire via la dérivée One Euro pendant ~250 ms ; au-delà, le marqueur est considéré perdu (le rendu pourra fondre l'alpha plutôt que laisser un overlay collé).
+- **Détection à résolution réduite.** ArUco tourne sur un niveau de gris ramené à 640 px de large, les coins sont reportés en pleine résolution puis raffinés par `cornerSubPix`. Moins de charge CPU sur un milieu de gamme, meilleure stabilité.
+- **Buffers réutilisés.** Les `Mat` (niveaux de gris plein / réduit, ids, coins) sont alloués une fois par session, pas à chaque frame.
+- **Flou de mouvement.** Déplacement des coins entre `t-1` et `t`, blur directionnel sur l'overlay avant `warpPerspective`.
+- **Flou optique / profondeur de champ.** Hors v1, sauf si les rushs le rendent indispensable.
 
 ## Risques
 
 - **Qualité d'accroche.** Marqueur trop petit, trop de motion blur dans le rush, occlusions longues : l'interpolation ne suffira pas. Prévoir des rushs de test et, au besoin, passer sur `DICT_4X4_50` ou agrandir les tags.
 - **Délai de pré-rendu.** Inacceptable en scène s'il dépasse le rythme du tour. Mesurer tôt ; éventuellement pré-tracker les poses (la prédiction n'arrive qu'à la dernière étape, le warp du bitmap).
 - **Permissions SMS.** `RECEIVE_SMS` / `READ_SMS` sont essentiellement incompatibles avec une publication Play. L'appli vise un usage privé / sideload. Le réseau local doit rester le canal principal.
-- **FFmpegKit.** Dépendance native lourde, historique juridique / patents évoqué par l'auteur lors du retrait, forks communautaires à auditer (licence LGPL du `full`, mises à jour sécu, pages 16 Ko). Préférer Transformer dès que possible.
-- **Secret de l'effet.** Ne pas versionner les rushs ni les captures de show. Attention aux logs qui reproduiraient le contenu de la prédiction.
-- **OpenCV AAR.** `org.opencv:opencv` sur Maven Central fournit le module principal (ArUco est dans `objdetect` depuis OpenCV 4.7). Vérifier au premier sync que `ArucoDetector` est bien présent dans l'AAR 4.14.0 ; sinon basculer sur le SDK Android officiel ou un build avec contrib.
-- Le wrapper Gradle **8.11.1** est versionné (`./gradlew`) ; AGP 8.8.2 est compatible avec cette version.
+- **Taille native OpenCV.** Après le retrait de FFmpegKit et le split ABI, `libopencv_java4.so` reste le principal poste. Un build custom n'est prévu que si les mesures sur appareil le demandent.
+- **Secret de l'effet.** Ne pas versionner les rushs ni les captures de show. Les logs réseau / SMS n'écrivent pas le contenu de la prédiction.
+- **Permissions SMS.** Toujours un risque Play ; le serveur local reste le canal principal, avec timeouts, taille max et parseur strict.
+- **Service de premier plan.** Sur Android 14+ le type `dataSync` est imposé (le Moto G Stylus 2022 est en API 30, donc non concerné, mais le manifeste est déjà prêt). `POST_NOTIFICATIONS` est demandé à l'exécution sur API 33+.
+- **OpenCV AAR.** ArUco est dans `objdetect` depuis 4.7 ; l'init se fait via `OpenCVLoader.initLocal()` au démarrage. Le NDK de strip n'est pas requis pour compiler.
+- Le wrapper Gradle **8.11.1** est versionné ; AGP 8.8.2 est compatible avec cette version.
+
+## Exécution, perf runtime et cycle de vie
+
+- `OfflineRenderer.render` s'exécute dans une coroutine sur `Dispatchers.Default`, avec `ensureActive()` et un `Result` plutôt qu'une exception non gérée vers l'UI.
+- Le pré-rendu est lancé via `RenderForegroundService` (notification de progression) et `RenderWorker` (travail unique WorkManager, politique `KEEP`) pour survivre à l'écran éteint ou à une éviction.
+- ExoPlayer est créé dans `onStart` et **relâché dans `onStop`**, afin de libérer le décodeur matériel dès que l'activité n'est plus visible.
+- StrictMode (`detectAll`, `penaltyLog`) est actif en debug uniquement.
+- Serveur local : `SO_TIMEOUT` à l'acceptation (pour rester annulable), timeout client 5 s, ligne limitée à 512 octets, validation par `PredictionParser`, relance avec backoff si le bind échoue.
+- Tests JVM (`./gradlew test`) sur le parseur, les slots et le filtre One Euro ; CI GitHub Actions sur `assembleDebug` + `test`.
 
 ## Hors périmètre du squelette
 

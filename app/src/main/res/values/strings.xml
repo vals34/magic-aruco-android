@@ -2,7 +2,18 @@
 <resources>
     <string name="app_name">Magic ArUco</string>
     <string name="status_idle">En attente d\'une prédiction</string>
+    <string name="status_listening">Écoute du réseau local…</string>
+    <string name="status_no_prediction">Aucune prédiction valide (1 à 4 slots)</string>
+    <string name="status_no_source">Vidéo de base absente (files/base.mp4)</string>
+    <string name="status_no_output">Pas encore de vidéo rendue</string>
+    <string name="status_rendering">Pré-rendu… %1$d%%</string>
+    <string name="status_render_done">Pré-rendu terminé</string>
+    <string name="status_render_failed">Échec du pré-rendu : %1$s</string>
     <string name="action_listen">Écouter le réseau local</string>
     <string name="action_render">Pré-rendre la vidéo</string>
     <string name="action_play">Lire la prédiction</string>
+    <string name="render_channel_name">Pré-rendu</string>
+    <string name="render_channel_desc">Progression du pré-rendu vidéo hors ligne</string>
+    <string name="render_notification_title">Pré-rendu en cours</string>
+    <string name="render_notification_text">%1$d%%</string>
 </resources>

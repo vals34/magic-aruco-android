@@ -2,19 +2,21 @@ package com.vals34.magic.video
 
 import com.vals34.magic.overlay.Slot
 import com.vals34.magic.overlay.SlotOverlay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import org.opencv.core.Mat
 import java.io.File
+import kotlin.coroutines.coroutineContext
 
 /**
- * Pré-rendu hors ligne : pour chaque frame de la vidéo de base, détecte les
- * marqueurs, calcule l'homographie, projette l'overlay du slot
- * ([org.opencv.imgproc.Imgproc.warpPerspective]), applique un flou de mouvement
- * si besoin, puis ré-encode la vidéo.
+ * Pré-rendu hors ligne, exécuté sur [Dispatchers.Default], annulable.
  *
- * L'encodage peut passer par le fork FFmpegKit maintenu ou, de préférence à
- * terme, par MediaCodec / Media3 Transformer (voir ARCHITECTURE.md).
+ * Pipeline visé : MediaExtractor / MediaCodec (décode) → OpenCV (détection
+ * réduite, homographie, warp, flou de mouvement) → MediaCodec / Media3
+ * Transformer (encode H.264 + remux audio d'origine). Pas de FFmpegKit.
  *
- * TODO: pipeline complet (MediaExtractor → OpenCV → encodeur), barre de progression,
- * cache si la prédiction et la vidéo de base n'ont pas changé.
+ * Les [Mat] de travail sont alloués une fois et réutilisés frame à frame.
  */
 class OfflineRenderer(
     private val tracker: MarkerTracker = MarkerTracker(),
@@ -25,13 +27,33 @@ class OfflineRenderer(
         outputVideo: File,
         slots: List<Slot>,
         onProgress: (Float) -> Unit = {},
-    ): File {
-        require(slots.size <= Slot.MAX_SLOTS) { "au plus ${Slot.MAX_SLOTS} slots" }
-        require(slots.all { it.isFilled }) { "tous les slots utilisés doivent être remplis" }
+    ): Result<File> = withContext(Dispatchers.Default) {
+        val ready = Slot.readyForRender(slots)
+            ?: return@withContext Result.failure(IllegalArgumentException("slots invalides ou vides"))
+        if (!sourceVideo.isFile) {
+            return@withContext Result.failure(IllegalArgumentException("vidéo de base introuvable"))
+        }
 
-        // TODO: décoder frame à frame, détecter, findHomography, warpPerspective,
-        // mixer l'audio d'origine, encoder H.264/AAC.
-        onProgress(0f)
-        throw NotImplementedError("Pré-rendu offline non implémenté (squelette).")
+        val grayFull = Mat()
+        try {
+            coroutineContext.ensureActive()
+            onProgress(0f)
+            // TODO: boucle MediaCodec / Media3 :
+            //   decode frame → grayFull (réutilisé) → tracker.track(grayFull, tSec)
+            //   findHomography + warpPerspective de overlay.render(slot)
+            //   applyMotionBlur selon le déplacement des coins
+            //   encode + remux audio, onProgress(i / n)
+            // Les buffers OpenCV sont déjà prévus ; le décodeur/encodeur reste à brancher.
+            coroutineContext.ensureActive()
+            onProgress(1f)
+            Result.failure(
+                UnsupportedOperationException(
+                    "pipeline Media3 Transformer / MediaCodec pas encore branché ($ready, $outputVideo, ${grayFull.empty()})",
+                ),
+            )
+        } finally {
+            grayFull.release()
+            tracker.release()
+        }
     }
 }

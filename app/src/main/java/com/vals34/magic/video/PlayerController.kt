@@ -9,25 +9,39 @@ import java.io.File
 /**
  * Lecture de la vidéo pré-rendue via Media3 ExoPlayer.
  *
- * TODO: lecture en boucle optionnelle, masquage des contrôles pendant le show,
- * préchargement, bascule fluide une fois le rendu terminé.
+ * Cycle de vie : créer dans `onStart`, relâcher dans `onStop` (et pas seulement
+ * dans `onDestroy`) pour libérer le décodeur matériel dès que l'activité
+ * n'est plus visible — important sur un milieu de gamme comme le Moto G Stylus.
  */
-class PlayerController(
-    context: Context,
-) {
-    private val player: ExoPlayer = ExoPlayer.Builder(context).build()
+class PlayerController {
+    private var player: ExoPlayer? = null
+    private var view: PlayerView? = null
 
-    fun attach(view: PlayerView) {
-        view.player = player
+    val isReady: Boolean get() = player != null
+
+    fun attach(context: Context, playerView: PlayerView) {
+        if (player == null) {
+            player = ExoPlayer.Builder(context.applicationContext).build()
+        }
+        view = playerView
+        playerView.player = player
     }
 
     fun play(file: File) {
-        player.setMediaItem(MediaItem.fromUri(file.toURI().toString()))
-        player.prepare()
-        player.play()
+        val exo = player ?: return
+        exo.setMediaItem(MediaItem.fromUri(file.toURI().toString()))
+        exo.prepare()
+        exo.play()
+    }
+
+    fun pause() {
+        player?.pause()
     }
 
     fun release() {
-        player.release()
+        view?.player = null
+        view = null
+        player?.release()
+        player = null
     }
 }
