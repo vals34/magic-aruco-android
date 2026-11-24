@@ -1,0 +1,43 @@
+# Gradle
+.gradle/
+build/
+**/build/
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+output.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.log
+bin/
+gen/
+out/
+app/release/
+app/debug/
+
+# Keystores (ne jamais committer de clés de production)
+*.jks
+*.keystore
+!debug.keystore
+
+# Divers
+*.hprof
+google-services.json
+.kotlin/

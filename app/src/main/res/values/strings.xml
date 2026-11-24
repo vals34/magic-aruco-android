@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Magic ArUco</string>
+    <string name="status_idle">En attente d\'une prédiction</string>
+    <string name="action_listen">Écouter le réseau local</string>
+    <string name="action_render">Pré-rendre la vidéo</string>
+    <string name="action_play">Lire la prédiction</string>
+</resources>
