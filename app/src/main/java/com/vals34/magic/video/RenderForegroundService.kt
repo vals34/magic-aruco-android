@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.vals34.magic.MagicApplication
+import com.vals34.magic.device.DeviceCapabilities
 import com.vals34.magic.R
 import com.vals34.magic.overlay.Slot
 import com.vals34.magic.ui.MainActivity
@@ -36,7 +37,7 @@ class RenderForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        ensureChannel()
+        RenderNotifications.ensureChannel(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -52,7 +53,7 @@ class RenderForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        startInForeground(buildNotification(0))
+        startInForeground(RenderNotifications.build(this, 0))
         if (job?.isActive == true) {
             return START_REDELIVER_INTENT
         }
@@ -67,11 +68,12 @@ class RenderForegroundService : Service() {
         RenderSession.update(RenderSession.State.Running(0f))
         val renderer = OfflineRenderer()
         try {
-            val result = renderer.render(source, output, slots) { progress ->
+            val plan = DeviceCapabilities(this@RenderForegroundService).planFor(1920, 1080, 30)
+            val result = renderer.render(source, output, slots, plan) { progress ->
                 val pct = (progress * 100).toInt().coerceIn(0, 100)
                 RenderSession.update(RenderSession.State.Running(progress))
                 val manager = getSystemService(NotificationManager::class.java)
-                manager?.notify(NOTIFICATION_ID, buildNotification(pct))
+                manager?.notify(NOTIFICATION_ID, RenderNotifications.build(this, pct))
             }
             result.fold(
                 onSuccess = { file ->
@@ -95,11 +97,7 @@ class RenderForegroundService : Service() {
 
     private fun startInForeground(notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
+            startForeground(NOTIFICATION_ID, notification, RenderNotifications.foregroundServiceType())
         } else {
             @Suppress("DEPRECATION")
             startForeground(NOTIFICATION_ID, notification)
@@ -118,38 +116,8 @@ class RenderForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun ensureChannel() {
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.render_channel_name),
-            NotificationManager.IMPORTANCE_LOW,
-        )
-        channel.description = getString(R.string.render_channel_desc)
-        manager.createNotificationChannel(channel)
-    }
-
-    private fun buildNotification(progressPercent: Int): Notification {
-        val open = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle(getString(R.string.render_notification_title))
-            .setContentText(getString(R.string.render_notification_text, progressPercent))
-            .setContentIntent(open)
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
-            .setProgress(100, progressPercent, progressPercent <= 0)
-            .build()
-    }
-
     companion object {
-        const val CHANNEL_ID = "render"
-        const val NOTIFICATION_ID = 42
+        const val NOTIFICATION_ID = RenderNotifications.NOTIFICATION_ID
         const val ACTION_STOP = "com.vals34.magic.action.STOP_RENDER"
         const val EXTRA_SOURCE = "source"
         const val EXTRA_OUTPUT = "output"
@@ -158,11 +126,7 @@ class RenderForegroundService : Service() {
             val intent = Intent(context, RenderForegroundService::class.java)
                 .putExtra(EXTRA_SOURCE, source.absolutePath)
                 .putExtra(EXTRA_OUTPUT, output.absolutePath)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            context.startForegroundService(intent)
         }
     }
 }

@@ -14,3 +14,7 @@
 # Modèle de slots / parseur (sérialisation simple, pas de GSON requis).
 -keep class com.vals34.magic.overlay.Slot { *; }
 -keep class com.vals34.magic.overlay.SlotType { *; }
+
+# CameraX
+-keep class androidx.camera.** { *; }
+-dontwarn androidx.camera.**

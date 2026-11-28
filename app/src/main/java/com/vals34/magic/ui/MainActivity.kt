@@ -6,13 +6,20 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.vals34.magic.MagicApplication
 import com.vals34.magic.R
+import com.vals34.magic.device.DeviceCapabilities
+import com.vals34.magic.device.OemBackgroundHelper
 import com.vals34.magic.video.PlayerController
 import com.vals34.magic.video.RenderForegroundService
 import com.vals34.magic.video.RenderSession
@@ -21,22 +28,40 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Écran unique : écoute d'une prédiction, pré-rendu (service + WorkManager),
- * lecture. ExoPlayer est attaché dans `onStart` et relâché dans `onStop`.
+ * Écran unique, adaptatif (téléphone / tablette, portrait / paysage, encoches).
+ * ExoPlayer est attaché dans `onStart` et relâché dans `onStop`.
  */
 class MainActivity : AppCompatActivity() {
     private val player = PlayerController()
     private val app: MagicApplication get() = application as MagicApplication
+    private lateinit var capabilities: DeviceCapabilities
+
+    private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val status = findViewById<TextView>(R.id.status)
+        if (uri == null) return@registerForActivityResult
+        val ok = runCatching {
+            contentResolver.openInputStream(uri)?.use { input ->
+                File(filesDir, SOURCE_NAME).outputStream().use { output -> input.copyTo(output) }
+            } ?: error("stream")
+        }.isSuccess
+        status.setText(if (ok) R.string.status_source_imported else R.string.status_import_failed)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        applyWindowInsets()
+
+        capabilities = DeviceCapabilities(this)
+        renderCapabilitiesLabel()
 
         val status = findViewById<TextView>(R.id.status)
+        findViewById<Button>(R.id.btn_import).setOnClickListener {
+            pickVideo.launch(arrayOf("video/*"))
+        }
         findViewById<Button>(R.id.btn_listen).setOnClickListener {
-            maybeRequestSmsPermission()
-            app.localNetworkServer.start(lifecycleScope)
-            status.setText(R.string.status_listening)
+            startListening(status)
         }
         findViewById<Button>(R.id.btn_render).setOnClickListener {
             maybeRequestNotificationPermission()
@@ -49,6 +74,10 @@ class MainActivity : AppCompatActivity() {
             } else {
                 player.play(output)
             }
+        }
+        findViewById<Button>(R.id.btn_battery).setOnClickListener {
+            Toast.makeText(this, R.string.battery_guidance, Toast.LENGTH_LONG).show()
+            OemBackgroundHelper.openBatterySettings(this)
         }
 
         lifecycleScope.launch {
@@ -85,6 +114,43 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun applyWindowInsets() {
+        val root = findViewById<android.view.View>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+    }
+
+    private fun renderCapabilitiesLabel() {
+        val label = findViewById<TextView>(R.id.capabilities)
+        val plan = capabilities.planFor(1920, 1080, 30)
+        val kind = getString(
+            if (plan.useSoftwareEncoder) R.string.status_encoder_sw else R.string.status_encoder_hw,
+        )
+        label.text = getString(
+            R.string.status_capabilities,
+            plan.outputWidth,
+            plan.outputHeight,
+            plan.frameRate,
+            kind,
+            plan.detectMaxWidth,
+        )
+    }
+
+    private fun startListening(status: TextView) {
+        app.localNetworkServer.start(lifecycleScope)
+        if (capabilities.hasTelephony) {
+            maybeRequestSmsPermission()
+            status.setText(R.string.status_listening_sms)
+        } else {
+            status.setText(R.string.status_no_sms)
+        }
+    }
+
     private fun startRender(status: TextView) {
         if (app.predictionReceiver.filledSlots().isEmpty()) {
             status.setText(R.string.status_no_prediction)
@@ -101,14 +167,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun maybeRequestSmsPermission() {
-        val needed = mutableListOf<String>()
+        if (!capabilities.hasTelephony) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            needed += Manifest.permission.RECEIVE_SMS
-        }
-        if (needed.isNotEmpty()) {
-            requestPermissions(needed.toTypedArray(), REQ_SMS)
+            requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), REQ_SMS)
         }
     }
 
@@ -122,8 +185,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val SOURCE_NAME = "base.mp4"
-        private const val OUTPUT_NAME = "prediction.mp4"
+        const val SOURCE_NAME = "base.mp4"
+        const val OUTPUT_NAME = "prediction.mp4"
         private const val REQ_SMS = 100
         private const val REQ_NOTIF = 101
     }

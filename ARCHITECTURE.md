@@ -74,7 +74,8 @@ Flux de données résumé :
 | `communication` | Entrée de la prédiction (TCP/HTTP local, SMS), parseur, état des slots |
 | `overlay` | Modèle `Slot` (max 4), rendu 2D texte/carte à projeter |
 | `video` | Tracking ArUco, pré-rendu offline, lecture ExoPlayer |
-| `ui` | `MainActivity`, permissions, déclenchement écoute / rendu / lecture |
+| `ui` | `MainActivity`, permissions selon l'API et le matériel, SAF, edge-to-edge |
+| `device` | `DeviceCapabilities` / `RenderPlanner`, CameraX, guidance batterie OEM |
 
 ## Modèle de slots
 
@@ -104,7 +105,7 @@ FFmpegKit n'est **plus une dépendance** du projet.
 
 Cible : Moto G Stylus 2022, **arm64-v8a**, Android 11. `minSdk 26` conservé.
 
-- Splits ABI : `arm64-v8a` (principal) et `armeabi-v7a` (secours), pas d'APK universel, pas de `x86` / `x86_64` (uniquement utiles à l'émulateur, et OpenCV x86_64 pèse à lui seul ~60 Mo non compressés).
+- Splits ABI : `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, **plus un APK universel** pour le sideload quand l'ABI n'est pas connue. L'AAB (`bundleRelease`) laisse Play livrer une seule ABI (l'universel n'est pas poussé sur Play).
 - Release : R8 + `shrinkResources`, règles ProGuard pour OpenCV et Media3. Signature debug temporaire pour `assembleRelease`.
 - `useLegacyPackaging = false` / `extractNativeLibs=false` : les `.so` restent non compressés dans l'APK et sont chargés plus efficacement (API 23+).
 - Strip des symboles natifs via NDK 27.2.12479018 quand il est installé (optionnel en CI).
@@ -143,6 +144,17 @@ Catalogue `gradle/libs.versions.toml` uniquement, **pas d'alpha / beta / rc**. A
 - StrictMode (`detectAll`, `penaltyLog`) est actif en debug uniquement.
 - Serveur local : `SO_TIMEOUT` à l'acceptation (pour rester annulable), timeout client 5 s, ligne limitée à 512 octets, validation par `PredictionParser`, relance avec backoff si le bind échoue.
 - Tests JVM (`./gradlew test`) sur le parseur, les slots et le filtre One Euro ; CI GitHub Actions sur `assembleDebug` + `test`.
+
+
+## Compatibilité multi-appareils
+
+L'appli ne cible plus un seul téléphone. Décisions :
+
+- **minSdk 26 / targetSdk 35.** Media3 Transformer 1.9.4 est en min 23 ; on ne descend pas sous 26 (permissions runtime, notification channels, `isLowRamDevice` déjà stables).
+- **Permissions.** SMS demandées seulement si `FEATURE_TELEPHONY`. `POST_NOTIFICATIONS` à partir d'API 33. Le type de service de premier plan est `dataSync` jusqu'à API 34 inclus, `mediaProcessing` à partir d'API 35 (les deux sont déclarés dans le manifeste). Pas d'accès stockage large : import SAF.
+- **Matériel.** `DeviceCapabilities` interroge `MediaCodecList` (H.264 Baseline, capacités largeur/hauteur/FPS) et `ActivityManager` (RAM, low-RAM, cœurs). `RenderPlanner` (logique pure, testée) choisit la résolution, le nombre de threads et le mode logiciel. Caméra via CameraX uniquement, jamais requise à l'installation.
+- **OEM.** Xiaomi, Samsung, Huawei (et voisins) : le pré-rendu peut être tué écran éteint malgré le FGS. L'UI propose d'ouvrir les réglages batterie ; le mode opératoire (autostart, verrouillage dans les récents) est décrit à l'utilisateur. WorkManager est en `setExpedited` avec `RUN_AS_NON_EXPEDITED_WORK_REQUEST` si le quota est épuisé.
+- **Écrans.** Activité redimensionnable, layouts `layout-land` et `layout-sw600dp`, edge-to-edge + `windowLayoutInDisplayCutoutMode=shortEdges` (API 27+).
 
 ## Hors périmètre du squelette
 

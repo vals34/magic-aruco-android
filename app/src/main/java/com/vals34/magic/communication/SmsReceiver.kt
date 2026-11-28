@@ -3,6 +3,7 @@ package com.vals34.magic.communication
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Telephony
 import android.util.Log
 import com.vals34.magic.MagicApplication
@@ -16,6 +17,7 @@ import com.vals34.magic.MagicApplication
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) return
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         if (messages.isEmpty()) return
 

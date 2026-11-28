@@ -2,16 +2,25 @@
 <resources>
     <string name="app_name">Magic ArUco</string>
     <string name="status_idle">En attente d\'une prédiction</string>
-    <string name="status_listening">Écoute du réseau local…</string>
+    <string name="status_listening_sms">Écoute réseau local + SMS…</string>
+    <string name="status_no_sms">Pas de téléphonie : SMS indisponible, le réseau local reste actif.</string>
     <string name="status_no_prediction">Aucune prédiction valide (1 à 4 slots)</string>
-    <string name="status_no_source">Vidéo de base absente (files/base.mp4)</string>
+    <string name="status_no_source">Pas de vidéo de base — importez un fichier (stockage de l\'appli).</string>
+    <string name="status_source_imported">Vidéo de base importée</string>
+    <string name="status_import_failed">Impossible d\'importer cette vidéo</string>
     <string name="status_no_output">Pas encore de vidéo rendue</string>
     <string name="status_rendering">Pré-rendu… %1$d%%</string>
     <string name="status_render_done">Pré-rendu terminé</string>
     <string name="status_render_failed">Échec du pré-rendu : %1$s</string>
+    <string name="status_capabilities">Plan : %1$dx%2$d @ %3$d fps · %4$s · détection %5$d px</string>
+    <string name="status_encoder_hw">matériel</string>
+    <string name="status_encoder_sw">logiciel</string>
+    <string name="action_import">Importer la vidéo de base</string>
     <string name="action_listen">Écouter le réseau local</string>
     <string name="action_render">Pré-rendre la vidéo</string>
     <string name="action_play">Lire la prédiction</string>
+    <string name="action_battery">Autoriser l\'arrière-plan (batterie)</string>
+    <string name="battery_guidance">Sur Xiaomi, Samsung, Huawei et d\'autres marques, désactivez les optimisations batterie pour cette appli et verrouillez-la dans les applications récentes, sinon le pré-rendu peut être tué écran éteint.</string>
     <string name="render_channel_name">Pré-rendu</string>
     <string name="render_channel_desc">Progression du pré-rendu vidéo hors ligne</string>
     <string name="render_notification_title">Pré-rendu en cours</string>

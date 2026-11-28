@@ -3,8 +3,9 @@
     <style name="Theme.MagicAruco" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/magic_accent</item>
         <item name="colorOnPrimary">@color/black</item>
-        <item name="android:statusBarColor">@color/magic_background</item>
-        <item name="android:navigationBarColor">@color/magic_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/magic_background</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
 </resources>

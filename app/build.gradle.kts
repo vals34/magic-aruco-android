@@ -16,12 +16,12 @@ android {
         applicationId = "com.vals34.magic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-skeleton"
+        versionCode = 3
+        versionName = "0.3.0-skeleton"
     }
 
     signingConfigs {
-        // Permet assembleRelease sans keystore de prod. À remplacer avant un sideload « show ».
+        // Permet assembleRelease / bundleRelease sans keystore de prod. À remplacer avant un sideload « show ».
         getByName("debug")
     }
 
@@ -55,14 +55,16 @@ android {
         buildConfig = true
     }
 
-    // Cible principale : Moto G Stylus 2022 (arm64). armeabi-v7a en split optionnel
-    // pour un éventuel appareil plus ancien, pas de x86 (émulateur uniquement).
+    // Splits par ABI (Play via l'AAB ; sideload via APK dédié) + APK universel
+    // pour les cas où l'ABI n'est pas connue à l'avance.
+    // arm64-v8a : téléphones récents ; armeabi-v7a : 32-bit encore en circulation ;
+    // x86_64 : émulateurs / Chromebooks ; x86 : vieux émulateurs.
     splits {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a")
-            isUniversalApk = false
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
         }
     }
 
@@ -73,6 +75,12 @@ android {
         resources {
             excludes += setOf("META-INF/LICENSE", "META-INF/LICENSE.txt", "META-INF/NOTICE", "META-INF/NOTICE.txt")
         }
+    }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        disable += setOf("GradleDependency", "AndroidGradlePluginVersion")
     }
 
     testOptions {
@@ -95,6 +103,11 @@ dependencies {
     implementation(libs.androidx.media3.transformer)
 
     implementation(libs.opencv)
+
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
