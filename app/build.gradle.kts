@@ -6,7 +6,6 @@ plugins {
 android {
     namespace = "com.vals34.magic"
     compileSdk = 35
-    // NDK optionnel : présent sur la machine de build, pas imposé en CI.
     val ndkDir = System.getenv("ANDROID_HOME")?.let { "$it/ndk/27.2.12479018" }
     if (ndkDir != null && file(ndkDir).isDirectory) {
         ndkVersion = "27.2.12479018"
@@ -16,12 +15,11 @@ android {
         applicationId = "com.vals34.magic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0-skeleton"
+        versionCode = 4
+        versionName = "0.4.0"
     }
 
     signingConfigs {
-        // Permet assembleRelease / bundleRelease sans keystore de prod. À remplacer avant un sideload « show ».
         getByName("debug")
     }
 
@@ -55,10 +53,6 @@ android {
         buildConfig = true
     }
 
-    // Splits par ABI (Play via l'AAB ; sideload via APK dédié) + APK universel
-    // pour les cas où l'ABI n'est pas connue à l'avance.
-    // arm64-v8a : téléphones récents ; armeabi-v7a : 32-bit encore en circulation ;
-    // x86_64 : émulateurs / Chromebooks ; x86 : vieux émulateurs.
     splits {
         abi {
             isEnable = true
