@@ -68,15 +68,21 @@ class MarkerTracker(
                 val smoother = smoothers.getOrPut(id) { CornerSmoother() }
                 val smoothed = smoother.observe(refined, timestampSec)
                 seen += id
-                result += DetectedMarker(id, smoothed, interpolated = false)
+                val (vx, vy) = smoother.velocity()
+                result += DetectedMarker(id, smoothed, interpolated = false, velocityX = vx, velocityY = vy)
             }
         }
 
         val lost = smoothers.keys.filter { it !in seen }
         for (id in lost) {
-            val held = smoothers[id]?.holdOrInterpolate(timestampSec)
-            if (held != null) {
-                result += DetectedMarker(id, held, interpolated = true)
+            val smoother = smoothers[id]
+            val held = smoother?.holdOrInterpolate(timestampSec)
+            if (smoother != null && held != null) {
+                val (vx, vy) = smoother.velocity()
+                result += DetectedMarker(
+                    id, held, interpolated = true,
+                    opacity = smoother.opacityAt(timestampSec), velocityX = vx, velocityY = vy,
+                )
             } else {
                 smoothers.remove(id)?.reset()
             }
@@ -148,4 +154,9 @@ data class DetectedMarker(
     /** 8 floats : x0,y0,x1,y1,x2,y2,x3,y3 en pixels image pleine, déjà lissés. */
     val cornersXy: List<Float>,
     val interpolated: Boolean,
+    /** 1 si vu dans cette frame ; décroît vers 0 pendant le hold (fondu de sortie). */
+    val opacity: Float = 1f,
+    /** Vitesse moyenne des coins (px/s, image pleine) pour le flou de mouvement. */
+    val velocityX: Float = 0f,
+    val velocityY: Float = 0f,
 )

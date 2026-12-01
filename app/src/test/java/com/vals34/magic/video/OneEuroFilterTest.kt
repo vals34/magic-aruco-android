@@ -64,4 +64,30 @@ class OneEuroFilterTest {
         val smoother = CornerSmoother()
         assertNull(smoother.holdOrInterpolate(0.5))
     }
+
+    @Test
+    fun dropoutFadesOutOverSecondHalfOfHold() {
+        val smoother = CornerSmoother(holdSeconds = 0.2)
+        smoother.observe(List(8) { 5f }, 1.0)
+        assertEquals(1f, smoother.opacityAt(1.0), 0f)
+        assertEquals(1f, smoother.opacityAt(1.1), 1e-4f)
+        assertEquals(0.5f, smoother.opacityAt(1.15), 1e-3f)
+        assertEquals(0f, smoother.opacityAt(1.25), 0f)
+    }
+
+    @Test
+    fun velocityTracksMotionAndExtrapolationIsBounded() {
+        val smoother = CornerSmoother(minCutoff = 50.0, beta = 0.0)
+        // Translation de 10 px par frame à 30 i/s ≈ 300 px/s.
+        for (f in 0..60) {
+            val x = 10f * f
+            smoother.observe(listOf(x, 0f, x + 10, 0f, x + 10, 10f, x, 10f), f / 30.0)
+        }
+        val (vx, vy) = smoother.velocity()
+        assertEquals(300f, vx, 30f)
+        assertEquals(0f, vy, 1f)
+        val held = smoother.holdOrInterpolate(2.0 + 0.1)!!
+        val maxJump = CornerSmoother.MAX_EXTRAPOLATION_PX_PER_SEC * 0.1 + 1
+        assert(held[0] - 600f <= maxJump)
+    }
 }

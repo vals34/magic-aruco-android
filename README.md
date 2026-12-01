@@ -2,7 +2,7 @@
 
 Application Android (Kotlin) de mentalisme / magie proche : une **vidéo tournée à l'avance** semble déjà contenir la prédiction (texte manuscrit, carte révélée, nombre affiché). En réalité, des **marqueurs ArUco** placés dans le plan définissent jusqu'à **4 emplacements (slots)** où l'appli incruste la prédiction **après** l'avoir reçue.
 
-**Statut 0.4.0** : le pipeline vidéo offline est branché (MediaCodec decode → OpenCV tracking + warp → encode H.264). Utilisable pour des tests et shows réels. Raffinements possibles (conversion YUV exacte, flou de mouvement, alpha blend).
+**Statut 0.5.0** : pipeline offline complet et compilé (décodage MediaCodec → YUV correct → ArUco + lissage → warp + flou + blend prémultiplié → encodage H.264 → MP4 avec audio). Logique pure couverte par des tests JVM ; **à valider sur appareils réels** avant un show (voir « Limites »).
 
 ## Concept
 
@@ -21,11 +21,12 @@ Le pré-rendu offline est volontairement prioritaire sur un incruste temps réel
 ## Fonctionnalités
 
 - **Tracking ArUco** (OpenCV, `ArucoDetector`, dictionnaire `DICT_6X6_250` par défaut), détection à résolution réduite, raffinement sub-pixel.
-- **Pré-rendu offline** sur `Dispatchers.Default`, annulable, buffers `Mat` réutilisés, encodage MediaCodec (H.264).
+- **Pré-rendu offline** sur `Dispatchers.Default`, annulable, buffers `Mat` / tableaux réutilisés, encodage MediaCodec (H.264), audio recopié, rotation conservée.
 - **Lecture** : Media3 ExoPlayer, relâché dans `onStop`.
 - **Communication** : serveur TCP local (timeouts, taille max, relance) et réception SMS validée (liste blanche d'expéditeurs optionnelle).
 - **4 slots maximum**, parseur strict, longueur de contenu limitée.
-- **Flou et mouvement** : filtre One Euro sur les coins, interpolation / hold sur perte courte.
+- **Flou et mouvement** : filtre One Euro sur les coins, hold 250 ms avec extrapolation bornée et fondu de sortie, flou de mouvement calé sur la vitesse du marqueur (obturateur 180°).
+- **Incrustation** : homographie 4 points sur les coins ArUco, alpha prémultiplié, bords adoucis, texte auto-ajusté / face de carte.
 - **Stabilité appareil** : service de premier plan avec notification de progression, WorkManager pour survivre à une éviction, StrictMode en debug.
 
 ## Structure du projet
@@ -39,7 +40,6 @@ magic-aruco-android/
 ├── gradlew
 ├── gradle/wrapper/
 ├── gradle/libs.versions.toml
-├── .github/workflows/ci.yml
 ├── app/
 │   ├── build.gradle.kts
 │   └── src/
@@ -53,7 +53,7 @@ magic-aruco-android/
 │       │   ├── assets/markers/
 │       │   ├── assets/videos/
 │       │   └── res/
-│       └── test/                    # tests JVM (slots, parseur, One Euro)
+│       └── test/                    # tests JVM (slots, parseur, One Euro, YUV, blend, flou, timing)
 └── tools/generate_markers.py
 ```
 
@@ -77,16 +77,49 @@ Les APK sont splittés par ABI + un APK universel. Le build release est minifié
 | ABI | arm64-v8a, armeabi-v7a, x86_64, x86 + universel |
 | Encodeur | H.264 Baseline, MediaCodec |
 
+## Pipeline de pré-rendu (0.5.0)
+
+```
+MediaExtractor ─▶ décodeur MediaCodec (sortie Image YUV_420_888 / COLOR_FormatYUV420Flexible)
+   ─▶ I420 compact : rowStride / pixelStride / crop gérés → NV12, NV21, I420     (YuvConverter)
+   ─▶ plan Y = niveaux de gris ─▶ ArUco (résolution réduite) + sub-pixel + One Euro (MarkerTracker)
+   ─▶ RGBA ─▶ resize vers la taille du plan (orientation respectée, dimensions paires)
+   ─▶ par slot : getPerspectiveTransform → warpPerspective (ROI seule) → flou directionnel
+      → blend prémultiplié avec opacité                                          (OverlayCompositor)
+   ─▶ I420 ─▶ encodeur H.264 (Image d'entrée, sinon buffer NV12/I420 selon inputFormat)
+   ─▶ MediaMuxer MP4 ◀─ piste audio AAC/Opus/AMR recopiée et entrelacée par PTS
+```
+
+- **Timestamps** : PTS source conservés (strictement croissants), décimation si le plan baisse la cadence ; EOS en mode buffer (`BUFFER_FLAG_END_OF_STREAM`).
+- **Rotation** : indication de rotation du conteneur recopiée (`setOrientationHint`), pixels laissés dans l'orientation capteur.
+- **Robustesse** : annulation à chaque itération, contre-pression encodeur, watchdog codec (10 s), sortie écrite en `.part` puis renommée, OOM et `CodecException` convertis en échec lisible, repli sur l'encodeur par défaut si celui du plan refuse la configuration.
+
 ## Statut
 
-**0.4.0** — Pipeline offline branché. Prêt pour tests sur matériel (Moto G Stylus 2022 recommandé comme référence).
+**0.5.0** : pipeline complet, build release + lint OK, 67 tests JVM (×2 variantes).
+
+Prêt pour le show **après validation sur appareil** :
+- conversion YUV et layouts (testés sur JVM avec strides, crop, NV12/NV21/I420) ;
+- composition : warp, blend prémultiplié, bords adoucis, fondu sur perte ;
+- muxage A/V, PTS, EOS.
+
+## Limites / à tester sur appareils réels
+
+- **Aucun test instrumenté** : chemins MediaCodec (couleurs, strides réels, encodeurs Qualcomm/MediaTek/Exynos) à vérifier sur au moins 2–3 téléphones (dont le Moto G Stylus 2022).
+- **Performance** : conversions RGBA↔I420 sur CPU ; viser 720p sur entrée de gamme. Pas encore de chemin Surface/GPU.
+- **HDR / 10 bits** (HEVC Main10) non géré : la source doit être en SDR 8 bits.
+- **Audio** : recopié sans réencodage ; formats non muxables en MP4 (ex. Vorbis) sont ignorés.
+- **Overlay** : couvre exactement le carré du marqueur (pas de marge/échelle par slot), pas d'éclairage/grain appliqué à l'incrustation.
+- **Flou** : vitesse moyenne des coins (translation) ; rotation rapide du marqueur mal rendue.
+- Release signée avec le keystore debug.
 
 ## Feuille de route
 
-1. Raffiner la conversion RGB→YUV dans l'encodeur pour une qualité pixel-perfect.
-2. Mesurer le temps de pré-rendu et la qualité d'accroche sur des rushs réels.
-3. UI « show » : plein écran, typographie / cartes, bascule automatique vers la lecture.
-4. Liste blanche SMS obligatoire en usage réel, jeton partagé sur le serveur local.
+1. Validation terrain (rushs réels, plusieurs SoC) + test instrumenté encode/décode.
+2. Entrée encodeur via Surface + GL pour les appareils lents.
+3. Échelle/marge par slot, adaptation lumière/grain de l'overlay.
+4. UI « show » : plein écran, bascule automatique vers la lecture.
+5. Liste blanche SMS obligatoire en usage réel, jeton partagé sur le serveur local.
 
 ## Licence
 

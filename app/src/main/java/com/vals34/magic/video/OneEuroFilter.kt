@@ -103,7 +103,9 @@ class CornerSmoother(
     /**
      * Pendant une perte courte : extrapolation linéaire à partir de la
      * dérivée One Euro, tant que [holdSeconds] n'est pas dépassé.
-     * Au-delà, `null` (marqueur réellement perdu).
+     * Au-delà, `null` (marqueur réellement perdu). La vitesse d'extrapolation
+     * est bornée à [MAX_EXTRAPOLATION_PX_PER_SEC] pour qu'un pic de bruit au
+     * moment de la perte ne projette pas l'overlay hors champ.
      */
     fun holdOrInterpolate(timestampSec: Double): List<Float>? {
         val last = lastSmoothed ?: return null
@@ -113,7 +115,36 @@ class CornerSmoother(
         if (dt > holdSeconds) return null
         if (lostSinceSec == null) lostSinceSec = timestampSec
         return last.mapIndexed { i, value ->
-            (value + filters[i].lastDerivative() * dt).toFloat()
+            val v = filters[i].lastDerivative().coerceIn(-MAX_EXTRAPOLATION_PX_PER_SEC, MAX_EXTRAPOLATION_PX_PER_SEC)
+            (value + v * dt).toFloat()
         }
+    }
+
+    /**
+     * Opacité de l'overlay : 1 tant que le marqueur est vu, puis fondu linéaire
+     * vers 0 sur la seconde moitié de la fenêtre de hold. Évite qu'une
+     * incrustation « saute » quand la main cache brièvement le marqueur.
+     */
+    fun opacityAt(timestampSec: Double): Float {
+        val t0 = filters[0].lastTimestamp() ?: return 0f
+        val dt = timestampSec - t0
+        if (dt <= holdSeconds / 2) return 1f
+        if (dt >= holdSeconds) return 0f
+        return (1.0 - (dt - holdSeconds / 2) / (holdSeconds / 2)).toFloat()
+    }
+
+    /** Vitesse moyenne des 4 coins (px/s) en x et y, pour le flou de mouvement. */
+    fun velocity(): Pair<Float, Float> {
+        var vx = 0.0
+        var vy = 0.0
+        for (c in 0 until 4) {
+            vx += filters[c * 2].lastDerivative()
+            vy += filters[c * 2 + 1].lastDerivative()
+        }
+        return (vx / 4).toFloat() to (vy / 4).toFloat()
+    }
+
+    companion object {
+        const val MAX_EXTRAPOLATION_PX_PER_SEC: Double = 3000.0
     }
 }
