@@ -79,4 +79,17 @@ class SlotTest {
         )
         assertNull(Slot.readyForRender(slots))
     }
+
+    @Test
+    fun placementValidated() {
+        org.junit.Assert.assertNull(Slot.validatePlacement(1.5f, -0.5f, 2f))
+        org.junit.Assert.assertNotNull(Slot.validatePlacement(0.1f, 0f, 0f))
+        org.junit.Assert.assertNotNull(Slot.validatePlacement(1f, 9f, 0f))
+        org.junit.Assert.assertNotNull(Slot.validatePlacement(Float.NaN, 0f, 0f))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun slotRejectsHugeScale() {
+        Slot(0, 0, SlotType.TEXT, "x", scale = 10f)
+    }
 }

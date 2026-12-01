@@ -98,4 +98,21 @@ class PredictionParserTest {
         assertTrue(rejected is PredictionReceiver.ApplyResult.Rejected)
         assertEquals("Ada", receiver.slots.value[0].content)
     }
+
+    @Test
+    fun parsesPlacement() {
+        val out = PredictionParser.parse("slot=1;type=CARD;scale=1.5;dx=0.25;dy=-0.5;content=As de pique")
+        val slot = (out as PredictionParser.Outcome.Ok).slot
+        assertEquals(1.5f, slot.scale, 0f)
+        assertEquals(0.25f, slot.offsetX, 0f)
+        assertEquals(-0.5f, slot.offsetY, 0f)
+        assertEquals("As de pique", slot.content)
+    }
+
+    @Test
+    fun rejectsBadPlacement() {
+        assertTrue(PredictionParser.parse("slot=0;scale=abc;content=x") is PredictionParser.Outcome.Err)
+        assertTrue(PredictionParser.parse("slot=0;scale=12;content=x") is PredictionParser.Outcome.Err)
+        assertTrue(PredictionParser.parse("slot=0;dx=NaN;content=x") is PredictionParser.Outcome.Err)
+    }
 }

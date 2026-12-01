@@ -83,4 +83,22 @@ class FrameTimingTest {
         assertFalse(FrameGeometry.isUsableQuad(floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f))) // trop petit
         assertFalse(FrameGeometry.isUsableQuad(floatArrayOf(0f, 0f, 5f, 0f, 10f, 0f, 0f, 10f))) // dégénéré
     }
+
+    @Test
+    fun alignEvenCoversRoi() {
+        val r = FrameGeometry.alignEven(intArrayOf(3, 5, 7, 4), 100, 100)
+        assertEquals(listOf(2, 4, 8, 6), r.toList())
+        val edge = FrameGeometry.alignEven(intArrayOf(95, 0, 5, 3), 100, 100)
+        assertEquals(100, edge[0] + edge[2])
+        r.forEach { assertEquals(0, it % 2) }
+    }
+
+    @Test
+    fun cropSanitized() {
+        assertEquals(listOf(0, 0, 1920, 1080), FrameGeometry.sanitizeCrop(0, 0, 1919, 1079, 1920, 1088).toList())
+        assertEquals(listOf(0, 0, 1920, 1088), FrameGeometry.sanitizeCrop(-4, -1, 5000, 9000, 1920, 1088).toList())
+        val bad = FrameGeometry.sanitizeCrop(100, 50, 10, 5, 640, 480) // right < left
+        assertTrue(bad[2] >= 2 && bad[3] >= 2)
+        assertEquals(listOf(0, 0, 2, 2), FrameGeometry.sanitizeCrop(0, 0, 0, 0, 1, 1).toList()) // buffer minuscule
+    }
 }

@@ -75,6 +75,62 @@ object MotionBlur {
         return Kernel(size, k)
     }
 
+    /**
+     * Traînée par coin (px) depuis les vitesses des 4 coins (8 floats, px/s).
+     * Chaque traînée est bornée à [MAX_LENGTH_PX].
+     */
+    fun cornerStreaks(
+        cornerVelocities: FloatArray,
+        fps: Float,
+        shutterFraction: Float = DEFAULT_SHUTTER_FRACTION,
+        out: FloatArray = FloatArray(8),
+    ): FloatArray {
+        for (c in 0 until 4) {
+            val (dx, dy) = streak(cornerVelocities[c * 2], cornerVelocities[c * 2 + 1], fps, shutterFraction)
+            out[c * 2] = dx
+            out[c * 2 + 1] = dy
+        }
+        return out
+    }
+
+    /** Traînée moyenne (translation pure). */
+    fun meanStreak(streaks: FloatArray): Pair<Float, Float> {
+        var x = 0f; var y = 0f
+        for (c in 0 until 4) { x += streaks[c * 2]; y += streaks[c * 2 + 1] }
+        return x / 4 to y / 4
+    }
+
+    /**
+     * Écart max (px) entre la traînée d'un coin et la moyenne. Il est nul pour
+     * une translation, et grand pour une rotation ou un zoom rapide (les coins
+     * opposés vont alors dans des directions différentes).
+     */
+    fun nonTranslationalPx(streaks: FloatArray): Float {
+        val (mx, my) = meanStreak(streaks)
+        var worst = 0f
+        for (c in 0 until 4) worst = maxOf(worst, hypot(streaks[c * 2] - mx, streaks[c * 2 + 1] - my))
+        return worst
+    }
+
+    /** Seuil au-delà duquel on passe du noyau 2D à l'accumulation de poses. */
+    const val ROTATION_THRESHOLD_PX: Float = 1.5f
+
+    /** Nombre de poses sous-frame : ≈ 1 pose / 1.5 px de la plus longue traînée, borné [3, 12]. */
+    fun subframeSamples(streaks: FloatArray): Int {
+        var longest = 0f
+        for (c in 0 until 4) longest = maxOf(longest, hypot(streaks[c * 2], streaks[c * 2 + 1]))
+        return (ceil(longest / 1.5f).toInt() + 1).coerceIn(3, 12)
+    }
+
+    /**
+     * Pose sous-frame [i] sur [n], centrée sur la pose courante : coins
+     * décalés de s·traînée avec s ∈ [−0.5, 0.5] (fenêtre d'obturation).
+     */
+    fun subframeCorners(corners: FloatArray, streaks: FloatArray, i: Int, n: Int, out: FloatArray) {
+        val s = if (n <= 1) 0f else i.toFloat() / (n - 1) - 0.5f
+        for (k in 0 until 8) out[k] = corners[k] + s * streaks[k]
+    }
+
     private fun deposit(k: FloatArray, size: Int, x: Int, y: Int, w: Float) {
         if (x in 0 until size && y in 0 until size) k[y * size + x] += w
     }

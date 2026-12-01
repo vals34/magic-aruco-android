@@ -50,4 +50,33 @@ class MotionBlurTest {
         assertTrue(diag > 0.5)
         assertTrue(anti < diag)
     }
+
+    @Test
+    fun translationVsRotationDetection() {
+        val translation = floatArrayOf(6f, 0f, 6f, 0f, 6f, 0f, 6f, 0f)
+        assertEquals(0f, MotionBlur.nonTranslationalPx(translation), 1e-6f)
+        val rotation = floatArrayOf(5f, -5f, 5f, 5f, -5f, 5f, -5f, -5f)
+        assertTrue(MotionBlur.nonTranslationalPx(rotation) > MotionBlur.ROTATION_THRESHOLD_PX)
+        assertEquals(0f, MotionBlur.meanStreak(rotation).first, 1e-6f)
+    }
+
+    @Test
+    fun subframePosesSpanShutterWindow() {
+        val corners = FloatArray(8) { 100f }
+        val streaks = floatArrayOf(10f, 0f, -10f, 0f, 0f, 10f, 0f, -10f)
+        val n = MotionBlur.subframeSamples(streaks)
+        assertTrue(n in 3..12)
+        val out = FloatArray(8)
+        MotionBlur.subframeCorners(corners, streaks, 0, n, out)
+        assertEquals(95f, out[0], 1e-4f)
+        MotionBlur.subframeCorners(corners, streaks, n - 1, n, out)
+        assertEquals(105f, out[0], 1e-4f); assertEquals(95f, out[2], 1e-4f)
+        assertEquals(12, MotionBlur.subframeSamples(FloatArray(8) { 40f }))
+    }
+
+    @Test
+    fun cornerStreaksUsePerCornerVelocity() {
+        val s = MotionBlur.cornerStreaks(floatArrayOf(300f, 0f, -300f, 0f, 0f, 0f, 0f, 600f), 30f)
+        assertEquals(5f, s[0], 1e-4f); assertEquals(-5f, s[2], 1e-4f); assertEquals(10f, s[7], 1e-4f)
+    }
 }

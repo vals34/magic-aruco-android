@@ -144,6 +144,9 @@ class CornerSmoother(
         return (vx / 4).toFloat() to (vy / 4).toFloat()
     }
 
+    /** Vitesse de chaque coin (8 floats x0,y0..x3,y3 en px/s) : rotation et zoom compris. */
+    fun cornerVelocities(): List<Float> = List(8) { filters[it].lastDerivative().toFloat() }
+
     companion object {
         const val MAX_EXTRAPOLATION_PX_PER_SEC: Double = 3000.0
     }

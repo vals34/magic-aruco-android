@@ -139,4 +139,33 @@ object FrameGeometry {
         }
         return abs(area2) / 2f >= minArea
     }
+
+    /**
+     * Aligne une ROI (x, y, w, h) sur des coordonnées paires, pour qu'elle
+     * recouvre des blocs chroma 2×2 entiers en I420. Le cadre doit être pair.
+     */
+    fun alignEven(roi: IntArray, frameWidth: Int, frameHeight: Int): IntArray {
+        val x0 = roi[0] and 1.inv()
+        val y0 = roi[1] and 1.inv()
+        val x1 = min(frameWidth, (roi[0] + roi[2] + 1) and 1.inv())
+        val y1 = min(frameHeight, (roi[1] + roi[3] + 1) and 1.inv())
+        return intArrayOf(x0, y0, x1 - x0, y1 - y0)
+    }
+
+    /**
+     * Rectangle de crop décodeur (bornes **inclusives** façon MediaFormat
+     * crop-left/top/right/bottom) ramené dans le buffer [bufW]×[bufH].
+     * Protège des crops incohérents (right < left, hors buffer) vus sur
+     * certains décodeurs avec des flux abîmés.
+     * @return (left, top, width, height), largeur/hauteur ≥ 2.
+     */
+    fun sanitizeCrop(left: Int, top: Int, right: Int, bottom: Int, bufWidth: Int, bufHeight: Int): IntArray {
+        val bufW = bufWidth.coerceAtLeast(2)
+        val bufH = bufHeight.coerceAtLeast(2)
+        val l = left.coerceIn(0, max(0, bufW - 2))
+        val t = top.coerceIn(0, max(0, bufH - 2))
+        val r = right.coerceIn(l + 1, bufW - 1)
+        val b = bottom.coerceIn(t + 1, bufH - 1)
+        return intArrayOf(l, t, r - l + 1, b - t + 1)
+    }
 }

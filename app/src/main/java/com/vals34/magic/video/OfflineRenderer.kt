@@ -11,6 +11,7 @@ import android.util.Log
 import com.vals34.magic.device.RenderPlan
 import com.vals34.magic.overlay.MotionBlur
 import com.vals34.magic.overlay.OverlayCompositor
+import com.vals34.magic.overlay.QuadMath
 import com.vals34.magic.overlay.Slot
 import com.vals34.magic.overlay.SlotOverlay
 import kotlinx.coroutines.CancellationException
@@ -29,16 +30,20 @@ import java.nio.ByteBuffer
  *
  * ```
  * MediaExtractor ─▶ décodeur (ByteBuffer, Image YUV_420_888)
- *     ─▶ I420 compact (strides gérés, NV12/NV21/I420)          [YuvConverter]
+ *     ─▶ I420 compact (strides / crop gérés, NV12/NV21/I420)    [YuvConverter]
  *     ─▶ Y = niveaux de gris ─▶ ArUco + One Euro + hold         [MarkerTracker]
- *     ─▶ RGBA ─▶ resize ─▶ warp + flou + blend prémultiplié     [OverlayCompositor]
- *     ─▶ I420 ─▶ encodeur H.264 (Image d'entrée, ou buffer NV12/I420)
- *     ─▶ MediaMuxer (MP4) ◀─ piste audio recopiée telle quelle (AAC/Opus)
+ *     ─▶ copie (ou resize plan par plan) vers la frame de sortie I420
+ *     ─▶ par slot, dans sa seule ROI : warp + flou + blend       [OverlayCompositor]
+ *        (conversion couleur locale BT.601/709/2020, limitée/pleine) [ColorConvert]
+ *     ─▶ encodeur H.264 (Image d'entrée, ou buffer NV12/I420)
+ *     ─▶ MediaMuxer (MP4) ◀─ piste audio recopiée telle quelle (AAC/Opus/AMR)
  * ```
  *
- * Choix : entrée encodeur en ByteBuffer/Image plutôt qu'en Surface. Pas d'EGL
- * à maintenir, comportement identique sur tous les appareils, et le coût de
- * copie est négligeable devant ArUco + warp à 720p/1080p.
+ * Performance (0.5.1) : aucune conversion couleur plein cadre. Les pixels hors
+ * overlay passent du décodeur à l'encodeur sans être modifiés ; une frame sans
+ * marqueur coûte une copie mémoire. Une entrée Surface + GLES a été écartée :
+ * le gain restant (copies mémoire) ne justifie pas un chemin EGL différent selon
+ * les GPU, et l'entrée ByteBuffer/Image se comporte de la même façon sur tous les SoC.
  *
  * Robustesse : annulation coopérative à chaque itération, contre-pression
  * (l'encodeur est vidé tant qu'il n'a pas de buffer d'entrée libre), watchdog
@@ -143,12 +148,26 @@ class OfflineRenderer(
         private var i420In = ByteArray(0)
         private var i420Out = ByteArray(0)
         private var rowScratch = ByteArray(0)
+        private var chromaTmp = ByteArray(0)
         private val yuvIn = Mat()
         private var gray: Mat? = null
-        private val rgbaSrc = Mat()
-        private val rgbaOut = Mat()
-        private val yuvOut = Mat()
+        // Resize plan par plan (si la sortie est plus petite que la source)
+        private val uIn = Mat()
+        private val vIn = Mat()
+        private val yOutMat = Mat()
+        private val uOutMat = Mat()
+        private val vOutMat = Mat()
         private val cornerBuf = FloatArray(8)
+        private val markerStreaks = FloatArray(8)
+        private val velBuf = FloatArray(8)
+        private val slotQuad = FloatArray(8)
+        private val slotStreaks = FloatArray(8)
+
+        // Couleur : matrice / plage du flux, pour la conversion locale des ROI
+        private var colorStandard: Int? = null
+        private var colorRange: Int? = null
+        private var colorTransfer: Int? = null
+        private var color = ColorConvert()
 
         // Boucle
         private var decoderInputDone = false
@@ -213,13 +232,9 @@ class OfflineRenderer(
             for (slot in slots) overlay.prepare(slot)?.let { compositor.load(slot.markerId, it) }
 
             // Décodeur : sortie ByteBuffer en YUV flexible → getOutputImage().
-            val mime = videoFormat.getString(MediaFormat.KEY_MIME)!!
-            // (le constructeur de copie MediaFormat(MediaFormat) n'existe qu'en API 29 : on modifie le format piste)
-            videoFormat.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-            decoder = MediaCodec.createDecoderByType(mime).also {
-                it.configure(videoFormat, null, null, 0)
-                it.start()
-            }
+            readColorInfo(videoFormat)
+            color = ColorConvert.fromFormat(colorStandard, colorRange, srcH)
+            decoder = createDecoder(videoIndex, videoFormat)
             decWidth = srcW
             decHeight = srcH
 
@@ -233,6 +248,38 @@ class OfflineRenderer(
             Log.i(TAG, "src ${srcW}x$srcH@$srcFps rot=$rotation → ${outWidth}x$outHeight@$targetFps audio=${muxAudioTrack >= 0}")
         }
 
+        /**
+         * Décodeur en sortie YUV flexible (→ getOutputImage). Si un décodeur
+         * refuse la clé de couleur, nouvel essai avec le format brut de la piste
+         * (chemin buffer legacy NV12/I420).
+         */
+        private fun createDecoder(trackIndex: Int, trackFormat: MediaFormat): MediaCodec {
+            val mime = trackFormat.getString(MediaFormat.KEY_MIME)!!
+            // MediaFormat(MediaFormat) n'existe qu'en API 29 : on modifie l'objet de piste.
+            trackFormat.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            val first = MediaCodec.createDecoderByType(mime)
+            try {
+                first.configure(trackFormat, null, null, 0)
+                first.start()
+                return first
+            } catch (e: Exception) {
+                Log.w(TAG, "décodeur : YUV flexible refusé, format natif", e)
+                first.release()
+            }
+            val fresh = videoExtractor.getTrackFormat(trackIndex)
+            return MediaCodec.createDecoderByType(mime).also {
+                it.configure(fresh, null, null, 0)
+                it.start()
+            }
+        }
+
+        private fun readColorInfo(fmt: MediaFormat) {
+            fun opt(key: String) = if (fmt.containsKey(key)) fmt.getInteger(key).takeIf { it > 0 } else null
+            opt(MediaFormat.KEY_COLOR_STANDARD)?.let { colorStandard = it }
+            opt(MediaFormat.KEY_COLOR_RANGE)?.let { colorRange = it }
+            opt(MediaFormat.KEY_COLOR_TRANSFER)?.let { colorTransfer = it }
+        }
+
         private fun createEncoder(): MediaCodec {
             val mime = plan?.mimeType ?: MediaFormat.MIMETYPE_VIDEO_AVC
             val format = MediaFormat.createVideoFormat(mime, outWidth, outHeight).apply {
@@ -240,6 +287,11 @@ class OfflineRenderer(
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrateFor(outWidth, outHeight, targetFps))
                 setInteger(MediaFormat.KEY_FRAME_RATE, targetFps.toInt().coerceAtLeast(1))
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                // Recopie des métadonnées couleur de la source (VUI), sinon le lecteur
+                // peut interpréter la sortie avec une autre matrice que l'entrée.
+                colorStandard?.let { setInteger(MediaFormat.KEY_COLOR_STANDARD, it) }
+                colorRange?.let { setInteger(MediaFormat.KEY_COLOR_RANGE, it) }
+                colorTransfer?.let { setInteger(MediaFormat.KEY_COLOR_TRANSFER, it) }
             }
             val candidates = buildList {
                 plan?.encoderName?.let { add(it) }
@@ -329,19 +381,25 @@ class OfflineRenderer(
         private fun readDecoderFormat(fmt: MediaFormat) {
             fun int(key: String, def: Int) = if (fmt.containsKey(key)) fmt.getInteger(key) else def
             decColorFormat = int(MediaFormat.KEY_COLOR_FORMAT, decColorFormat)
-            decWidth = int(MediaFormat.KEY_WIDTH, decWidth)
-            decHeight = int(MediaFormat.KEY_HEIGHT, decHeight)
-            decStride = int(MediaFormat.KEY_STRIDE, decWidth)
-            decSliceHeight = int(MediaFormat.KEY_SLICE_HEIGHT, decHeight).let { if (it <= 0) decHeight else it }
-            if (fmt.containsKey(KEY_CROP_LEFT) && fmt.containsKey(KEY_CROP_RIGHT)) {
-                decCropLeft = int(KEY_CROP_LEFT, 0)
-                decCropTop = int(KEY_CROP_TOP, 0)
-                decWidth = int(KEY_CROP_RIGHT, decWidth - 1) - decCropLeft + 1
-                decHeight = int(KEY_CROP_BOTTOM, decHeight - 1) - decCropTop + 1
-            }
+            val bufW = int(MediaFormat.KEY_WIDTH, decWidth)
+            val bufH = int(MediaFormat.KEY_HEIGHT, decHeight)
+            // Certains décodeurs annoncent stride / slice-height à 0 ou < largeur : on borne.
+            decStride = int(MediaFormat.KEY_STRIDE, bufW).let { if (it < bufW) bufW else it }
+            decSliceHeight = int(MediaFormat.KEY_SLICE_HEIGHT, bufH).let { if (it < bufH) bufH else it }
+            val crop = FrameGeometry.sanitizeCrop(
+                int(KEY_CROP_LEFT, 0), int(KEY_CROP_TOP, 0),
+                int(KEY_CROP_RIGHT, bufW - 1), int(KEY_CROP_BOTTOM, bufH - 1), bufW, bufH,
+            )
+            decCropLeft = crop[0]
+            decCropTop = crop[1]
+            decWidth = crop[2]
+            decHeight = crop[3]
+            readColorInfo(fmt)
+            color = ColorConvert.fromFormat(colorStandard, colorRange, decHeight)
         }
 
         /** Remplit [i420In] depuis la sortie décodeur. @return false si format inexploitable. */
+        @Suppress("DEPRECATION") // constantes COLOR_FormatYUV420* : nécessaires au chemin legacy
         private fun readFrame(dec: MediaCodec, idx: Int): Boolean {
             val image = try {
                 dec.getOutputImage(idx)
@@ -350,7 +408,10 @@ class OfflineRenderer(
             }
             if (image != null) {
                 image.use { img ->
-                    val crop = img.cropRect
+                    val crop = FrameGeometry.sanitizeCrop(
+                        img.cropRect.left, img.cropRect.top, img.cropRect.right - 1, img.cropRect.bottom - 1,
+                        img.width, img.height,
+                    ).let { android.graphics.Rect(it[0], it[1], it[0] + it[2], it[1] + it[3]) }
                     ensureFrameBuffers(YuvConverter.evenFloor(crop.width()), YuvConverter.evenFloor(crop.height()))
                     val p = img.planes
                     YuvConverter.planesToI420(
@@ -394,38 +455,74 @@ class OfflineRenderer(
             if (i420Out.size != YuvConverter.i420Size(outWidth, outHeight)) {
                 i420Out = ByteArray(YuvConverter.i420Size(outWidth, outHeight))
             }
+            if (w != outWidth || h != outHeight) {
+                uIn.create(h / 2, w / 2, CvType.CV_8UC1)
+                vIn.create(h / 2, w / 2, CvType.CV_8UC1)
+                chromaTmp = ByteArray((outWidth / 2) * (outHeight / 2))
+            }
         }
 
         // ---------------------------------------------------------------- traitement
 
         private fun processAndEncode(ptsUs: Long) {
-            yuvIn.put(0, 0, i420In)
+            // Seul le plan Y est nécessaire au tracking : vue directe, pas de conversion.
+            yuvIn.put(0, 0, i420In, 0, frameW * frameH)
             val markers = tracker!!.track(gray!!, ptsUs / 1_000_000.0)
-            Imgproc.cvtColor(yuvIn, rgbaSrc, Imgproc.COLOR_YUV2RGBA_I420)
-            val frame = if (frameW != outWidth || frameH != outHeight) {
-                Imgproc.resize(rgbaSrc, rgbaOut, Size(outWidth.toDouble(), outHeight.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
-                rgbaOut
-            } else {
-                rgbaSrc
-            }
-            if (markers.isNotEmpty()) {
-                val sx = outWidth.toFloat() / frameW
-                val sy = outHeight.toFloat() / frameH
-                val byId = markers.associateBy { it.id }
-                for (slot in slots) {
-                    val m = byId[slot.markerId] ?: continue
-                    for (i in 0 until 4) {
-                        cornerBuf[i * 2] = m.cornersXy[i * 2] * sx
-                        cornerBuf[i * 2 + 1] = m.cornersXy[i * 2 + 1] * sy
-                    }
-                    val (bx, by) = MotionBlur.streak(m.velocityX * sx, m.velocityY * sy, targetFps)
-                    compositor.draw(frame, slot.markerId, cornerBuf, m.opacity, bx, by)
-                }
-            }
-            Imgproc.cvtColor(frame, yuvOut, Imgproc.COLOR_RGBA2YUV_I420)
-            yuvOut.get(0, 0, i420Out)
+            buildOutputFrame()
+            if (markers.isNotEmpty()) compositeSlots(markers)
             encodeFrame(pts.next(ptsUs))
             onProgress(ProgressThrottle.fraction(ptsUs, durationUs))
+        }
+
+        /** [i420In] → [i420Out] : copie brute si même taille, sinon resize plan par plan. */
+        private fun buildOutputFrame() {
+            if (frameW == outWidth && frameH == outHeight) {
+                System.arraycopy(i420In, 0, i420Out, 0, i420Out.size)
+                return
+            }
+            val ySize = frameW * frameH
+            val cSize = ySize / 4
+            uIn.put(0, 0, i420In, ySize, cSize)
+            vIn.put(0, 0, i420In, ySize + cSize, cSize)
+            val down = outWidth <= frameW && outHeight <= frameH
+            val interp = if (down) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+            val outY = Size(outWidth.toDouble(), outHeight.toDouble())
+            val outC = Size((outWidth / 2).toDouble(), (outHeight / 2).toDouble())
+            Imgproc.resize(gray!!, yOutMat, outY, 0.0, 0.0, interp)
+            Imgproc.resize(uIn, uOutMat, outC, 0.0, 0.0, interp)
+            Imgproc.resize(vIn, vOutMat, outC, 0.0, 0.0, interp)
+            val outYSize = outWidth * outHeight
+            yOutMat.get(0, 0, i420Out) // copie bornée à la taille du Mat : remplit le plan Y
+            uOutMat.get(0, 0, chromaTmp)
+            System.arraycopy(chromaTmp, 0, i420Out, outYSize, chromaTmp.size)
+            vOutMat.get(0, 0, chromaTmp)
+            System.arraycopy(chromaTmp, 0, i420Out, outYSize + chromaTmp.size, chromaTmp.size)
+        }
+
+        private fun compositeSlots(markers: List<DetectedMarker>) {
+            val sx = outWidth.toFloat() / frameW
+            val sy = outHeight.toFloat() / frameH
+            val byId = markers.associateBy { it.id }
+            for (slot in slots) {
+                val m = byId[slot.markerId] ?: continue
+                if (m.opacity <= 0.004f) continue
+                for (i in 0 until 4) {
+                    cornerBuf[i * 2] = m.cornersXy[i * 2] * sx
+                    cornerBuf[i * 2 + 1] = m.cornersXy[i * 2 + 1] * sy
+                    // Vitesse par coin (rotation / zoom) ; repli sur la vitesse moyenne.
+                    val hasCorners = m.cornerVelocities.size == 8
+                    velBuf[i * 2] = (if (hasCorners) m.cornerVelocities[i * 2] else m.velocityX) * sx
+                    velBuf[i * 2 + 1] = (if (hasCorners) m.cornerVelocities[i * 2 + 1] else m.velocityY) * sy
+                }
+                MotionBlur.cornerStreaks(velBuf, targetFps, out = markerStreaks)
+                if (!QuadMath.slotQuadAndStreaks(
+                        cornerBuf, markerStreaks, slot.scale, slot.offsetX, slot.offsetY, slotQuad, slotStreaks,
+                    )
+                ) {
+                    continue
+                }
+                compositor.draw(i420Out, outWidth, outHeight, color, slot.markerId, slotQuad, slotStreaks, m.opacity)
+            }
         }
 
         // ---------------------------------------------------------------- encodage
@@ -447,6 +544,7 @@ class OfflineRenderer(
             }
         }
 
+        @Suppress("DEPRECATION") // idem : buffer d'entrée legacy NV12 / I420
         private fun fillEncoderInput(enc: MediaCodec, idx: Int): Int {
             val frameBytes = YuvConverter.i420Size(outWidth, outHeight)
             val capacity = enc.getInputBuffer(idx)?.capacity() ?: frameBytes
@@ -574,9 +672,11 @@ class OfflineRenderer(
             compositor.release()
             gray?.release()
             yuvIn.release()
-            rgbaSrc.release()
-            rgbaOut.release()
-            yuvOut.release()
+            uIn.release()
+            vIn.release()
+            yOutMat.release()
+            uOutMat.release()
+            vOutMat.release()
         }
 
         private fun frameRateOf(fmt: MediaFormat): Float {

@@ -14,9 +14,14 @@ data class Slot(
     val type: SlotType,
     /** Texte ou nom de carte à insérer ; null tant que la prédiction n'est pas arrivée. */
     val content: String? = null,
+    /** Taille de l'overlay relative au marqueur (1 = recouvre exactement le carré ArUco). */
+    val scale: Float = 1f,
+    /** Décalage du centre, en largeurs / hauteurs de marqueur, dans le plan du marqueur. */
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
 ) {
     init {
-        val error = validate(index, markerId, content)
+        val error = validate(index, markerId, content) ?: validatePlacement(scale, offsetX, offsetY)
         require(error == null) { error ?: "slot invalide" }
     }
 
@@ -46,6 +51,21 @@ data class Slot(
                 if (content.any { it.isISOControl() && it != '\n' && it != '\t' }) {
                     return "contenu : caractère de contrôle interdit"
                 }
+            }
+            return null
+        }
+
+        const val MIN_SCALE: Float = 0.25f
+        const val MAX_SCALE: Float = 4f
+        const val MAX_OFFSET: Float = 3f
+
+        /** Placement dans le plan du marqueur ; null si acceptable. */
+        fun validatePlacement(scale: Float, offsetX: Float, offsetY: Float): String? {
+            if (!scale.isFinite() || scale < MIN_SCALE || scale > MAX_SCALE) {
+                return "scale hors plage $MIN_SCALE..$MAX_SCALE"
+            }
+            if (!offsetX.isFinite() || !offsetY.isFinite() || kotlin.math.abs(offsetX) > MAX_OFFSET || kotlin.math.abs(offsetY) > MAX_OFFSET) {
+                return "décalage hors plage ±$MAX_OFFSET"
             }
             return null
         }
