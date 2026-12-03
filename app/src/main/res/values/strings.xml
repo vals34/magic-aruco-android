@@ -6,7 +6,9 @@
     <string name="status_no_sms">Pas de téléphonie : SMS indisponible, le réseau local reste actif.</string>
     <string name="status_no_prediction">Aucune prédiction valide (1 à 4 slots)</string>
     <string name="status_no_source">Pas de vidéo de base — importez un fichier (stockage de l\'appli).</string>
+    <string name="status_importing">Import de la vidéo…</string>
     <string name="status_source_imported">Vidéo de base importée</string>
+    <string name="status_source_imported_size">Vidéo de base importée (%1$s)</string>
     <string name="status_import_failed">Impossible d\'importer cette vidéo</string>
     <string name="status_no_output">Pas encore de vidéo rendue</string>
     <string name="status_rendering">Pré-rendu… %1$d%%</string>

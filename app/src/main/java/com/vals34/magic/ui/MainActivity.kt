@@ -2,6 +2,7 @@ package com.vals34.magic.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Button
@@ -24,7 +25,9 @@ import com.vals34.magic.video.PlayerController
 import com.vals34.magic.video.RenderForegroundService
 import com.vals34.magic.video.RenderSession
 import com.vals34.magic.video.RenderWorker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -37,14 +40,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var capabilities: DeviceCapabilities
 
     private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val status = findViewById<TextView>(R.id.status)
         if (uri == null) return@registerForActivityResult
-        val ok = runCatching {
-            contentResolver.openInputStream(uri)?.use { input ->
-                File(filesDir, SOURCE_NAME).outputStream().use { output -> input.copyTo(output) }
-            } ?: error("stream")
-        }.isSuccess
-        status.setText(if (ok) R.string.status_source_imported else R.string.status_import_failed)
+        val status = findViewById<TextView>(R.id.status)
+        status.setText(R.string.status_importing)
+        lifecycleScope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                runCatching { copySource(uri) }
+            }
+            val bytes = copied.getOrNull() ?: 0L
+            if (copied.isSuccess && bytes > 0L) {
+                status.text = getString(R.string.status_source_imported_size, formatSize(bytes))
+                showFile(File(filesDir, SOURCE_NAME))
+            } else {
+                status.setText(R.string.status_import_failed)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,11 +78,11 @@ class MainActivity : AppCompatActivity() {
             startRender(status)
         }
         findViewById<Button>(R.id.btn_play).setOnClickListener {
-            val output = RenderSession.lastOutput
-            if (output == null || !output.isFile) {
+            val preview = previewFile()
+            if (preview == null) {
                 status.setText(R.string.status_no_output)
             } else {
-                player.play(output)
+                player.play(preview)
             }
         }
         findViewById<Button>(R.id.btn_battery).setOnClickListener {
@@ -84,7 +94,7 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 RenderSession.state.collect { state ->
                     status.text = when (state) {
-                        is RenderSession.State.Idle -> getString(R.string.status_idle)
+                        is RenderSession.State.Idle -> idleStatus()
                         is RenderSession.State.Running -> getString(
                             R.string.status_rendering,
                             (state.progress * 100).toInt(),
@@ -100,6 +110,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         player.attach(this, findViewById(R.id.player_view))
+        restorePreview()
     }
 
     override fun onStop() {
@@ -112,6 +123,62 @@ class MainActivity : AppCompatActivity() {
             app.localNetworkServer.stop()
         }
         super.onDestroy()
+    }
+
+
+    private fun copySource(uri: Uri): Long {
+        val dest = File(filesDir, SOURCE_NAME)
+        val tmp = File(filesDir, "$SOURCE_NAME.part")
+        contentResolver.openInputStream(uri)?.use { input ->
+            tmp.outputStream().use { output -> input.copyTo(output) }
+        } ?: error("stream")
+        if (tmp.length() <= 0L) {
+            tmp.delete()
+            error("empty")
+        }
+        if (dest.exists() && !dest.delete()) {
+            error("replace")
+        }
+        if (!tmp.renameTo(dest)) {
+            tmp.copyTo(dest, overwrite = true)
+            tmp.delete()
+        }
+        return dest.length()
+    }
+
+    private fun idleStatus(): String {
+        val source = File(filesDir, SOURCE_NAME)
+        return if (source.isFile && source.length() > 0L) {
+            getString(R.string.status_source_imported_size, formatSize(source.length()))
+        } else {
+            getString(R.string.status_idle)
+        }
+    }
+
+    private fun previewFile(): File? {
+        val source = File(filesDir, SOURCE_NAME).takeIf { it.isFile && it.length() > 0L }
+        val output = RenderSession.lastOutput?.takeIf { it.isFile && it.length() > 0L }
+        return listOfNotNull(source, output).maxByOrNull { it.lastModified() }
+    }
+
+    private fun restorePreview() {
+        previewFile()?.let { showFile(it) }
+    }
+
+    private fun showFile(file: File) {
+        if (file.isFile && file.length() > 0L) {
+            player.play(file)
+        }
+    }
+
+    private fun formatSize(bytes: Long): String {
+        val mo = bytes / (1024.0 * 1024.0)
+        return if (mo >= 1.0) {
+            String.format(java.util.Locale.FRANCE, "%.1f Mo", mo)
+        } else {
+            val ko = bytes / 1024.0
+            String.format(java.util.Locale.FRANCE, "%.0f Ko", ko)
+        }
     }
 
     private fun applyWindowInsets() {
