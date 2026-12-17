@@ -33,9 +33,9 @@ class RenderInstrumentedTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private val testContext: Context = InstrumentationRegistry.getInstrumentation().context
 
-    private fun footage(): File {
-        val f = File(context.cacheDir, "nishant-aruco2.mp4")
-        testContext.assets.open("footage/nishant-aruco2.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
+    private fun footage(name: String = "nishant-aruco2.mp4"): File {
+        val f = File(context.cacheDir, name)
+        testContext.assets.open("footage/$name").use { i -> f.outputStream().use { i.copyTo(it) } }
         return f
     }
 
@@ -59,8 +59,14 @@ class RenderInstrumentedTest {
     }
 
     @Test
-    fun analyseRenderThenMarkerIsGone() {
-        val src = footage()
+    fun analyseRenderThenMarkerIsGone() = runCase("nishant-aruco2.mp4")
+
+    /** Même vidéo (nishant3, BSD-2) avec rotation 90° en métadonnée : vérifie l'orientation dans Media3. */
+    @Test
+    fun rotatedVideoKeepsOverlayOnMarker() = runCase("nishant3-rot90.mp4")
+
+    private fun runCase(name: String) {
+        val src = footage(name)
         val report = analyze(src)
         val q = report.perMarker[0] ?: throw AssertionError("marqueur 0 non trouvé : ${report.warnings}")
         Log.i(TAG, "analyse : $q, frames=${report.track.frames.size}")
@@ -80,7 +86,9 @@ class RenderInstrumentedTest {
         val residual = after.perMarker[0]?.detectedRatio ?: 0f
         Log.i(TAG, "rendu ${renderMs} ms pour ${report.track.frames.size} images ; résidu marqueur 0 = $residual ; sortie ${out.length()} octets")
         // Seules les images de fondu (marqueur perdu dans la source) peuvent encore le montrer.
-        assertTrue("marqueur encore visible sur ${residual * 100} % des images", residual < 0.03f)
+        assertTrue("$name : marqueur encore visible sur ${residual * 100} % des images", residual < 0.03f)
+        val durationMs = (report.track.frames.last().ptsUs - report.track.frames.first().ptsUs) / 1000
+        assertTrue("$name : rendu ${renderMs} ms > 1,5 x $durationMs ms", renderMs < durationMs * 3 / 2)
         assertEquals(trackCount(src, "video/"), trackCount(out, "video/"))
         assertEquals(trackCount(src, "audio/"), trackCount(out, "audio/"))
         assertEquals("taille de sortie", report.track.width to report.track.height, after.track.width to after.track.height)

@@ -24,12 +24,23 @@ object Footage {
         Clip("Deadspree__Aruco_detection_demo__pose_input_2.mp4", "github.com/Deadspree/Aruco_detection_demo input/pose_input_2.mp4", "aucune licence déclarée (test local seulement, non redistribué)"),
         Clip("lcharleux__mecaruco__VID_20180314_141424.mp4", "github.com/lcharleux/mecaruco", "GPL-3.0 (test local seulement, non redistribué)"),
         Clip("lcharleux__mecaruco__pendul.mp4", "github.com/lcharleux/mecaruco", "GPL-3.0 (test local seulement, non redistribué)"),
+        // Kit de test (extraits des vraies vidéos ci-dessus, avec vérité terrain ; rotations = métadonnée seule).
+        Clip("6x6_nishant1_handheld_turn.mp4", "testkit, extrait de nishant-1-5/aruco_detection", "BSD-2-Clause"),
+        Clip("6x6_nishant2_handheld_fast.mp4", "testkit, extrait de nishant-1-5/aruco_detection", "BSD-2-Clause"),
+        Clip("6x6_nishant3_static_then_move.mp4", "testkit, extrait de nishant-1-5/aruco_detection", "BSD-2-Clause"),
+        Clip("6x6_nishant3_rot90_meta.mp4", "testkit, nishant3 + rotation 90° en métadonnée", "BSD-2-Clause"),
+        Clip("6x6_nishant3_rot180_meta.mp4", "testkit, nishant3 + rotation 180° en métadonnée", "BSD-2-Clause"),
+        Clip("6x6_nishant3_rot270_meta.mp4", "testkit, nishant3 + rotation 270° en métadonnée", "BSD-2-Clause"),
+        Clip("6x6_nishant4_marker_cut_by_border.mp4", "testkit, extrait de nishant-1-5/aruco_detection", "BSD-2-Clause"),
+        Clip("6x6_mecaruco_pendulum_occlusion.mp4", "testkit, extrait de lcharleux/mecaruco", "GPL-3.0 (local)"),
+        Clip("6x6_mecaruco_board_rot180.mp4", "testkit, extrait de lcharleux/mecaruco", "GPL-3.0 (local)"),
     )
 
     private val searchDirs: List<File> by lazy {
         listOfNotNull(
             System.getProperty("magic.footage.dir")?.let(::File),
             File("/workspace/magic-aruco-testkit/footage"),
+            File("/workspace/magic-aruco-testkit/testkit/clips"),
             File("/workspace/magic-aruco-testkit/videos"),
             File("/workspace/magic-aruco-testkit/_src/dl"),
             File("/workspace/magic-aruco-testkit/_src/dl2"),

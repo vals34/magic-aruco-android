@@ -12,7 +12,8 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-enum class SampleSource { DETECTED, INTERPOLATED, EXTRAPOLATED }
+/** TRACKED (ajouté en fin pour garder les ordinaux de track.bin) : position suivie par flux optique entre deux détections. */
+enum class SampleSource { DETECTED, INTERPOLATED, EXTRAPOLATED, TRACKED }
 
 data class MarkerSample(
     val id: Int,
@@ -89,22 +90,68 @@ data class AnalyzerConfig(
     val fadeMs: Long = 250,
     val paperLuma: Float = 245f,
     val minSidePx: Float = 40f,
+    /** Durée max de suivi par flux optique après la dernière détection (0 = pas de suivi). */
+    val maxTrackMs: Long = 4000,
 )
 
 /**
  * Analyse offline : détection frame par frame puis lissage aller-retour et
  * remplissage des trous (possible car toute la vidéo est connue à l'avance).
  */
-class TrackAnalyzer(private val detector: MarkerDetector, private val config: AnalyzerConfig = AnalyzerConfig()) {
+class TrackAnalyzer(
+    private val detector: MarkerDetector,
+    private val config: AnalyzerConfig = AnalyzerConfig(),
+    /** Suivi des marqueurs entre deux détections ; null = interpolation seule. */
+    private val tracker: GapTracker? = OpenCvGapTracker(),
+) {
     fun analyze(source: FrameSource, onProgress: (Float) -> Unit = {}, isCancelled: () -> Boolean = { false }): AnalysisReport {
         val pts = ArrayList<Long>()
         val obs = ArrayList<List<TrackBuilder.Obs>>()
         var lastProgress = -1f
+        var prev: GrayFrame? = null
+        // Dernière position connue (détectée ou suivie) à l'image précédente, et si elle était suivie.
+        var lastQuad = HashMap<Int, Quad>()
+        var lastWasTracked = HashMap<Int, Boolean>()
+        val lastDetectedUs = HashMap<Int, Long>()
+        val detectedCount = HashMap<Int, Int>()
         while (true) {
             if (isCancelled()) throw CancellationException("analyse annulée")
-            val (t, frame) = source.nextGray() ?: break
+            val (t, raw) = source.nextGray() ?: break
+            // Copie : la source peut réutiliser son buffer, et le suivi a besoin de l'image précédente.
+            val frame = if (tracker != null) GrayFrame(raw.width, raw.height, raw.data.copyOf(), raw.rowStride) else raw
             val dets = detector.detect(frame)
-            obs.add(dets.map { TrackBuilder.Obs(it.id, it.corners.toXy(), ringLuma(frame, it.corners)) })
+            val list = ArrayList<TrackBuilder.Obs>(dets.size + 2)
+            val nowQuad = HashMap<Int, Quad>()
+            val nowTracked = HashMap<Int, Boolean>()
+            for (d in dets) {
+                // Détection juste après un suivi : position prédite par le suivi, pour corriger sa dérive.
+                val pred = if (tracker != null && prev != null && lastWasTracked[d.id] == true) {
+                    lastQuad[d.id]?.let { tracker.track(prev!!, frame, it) }?.toXy()
+                } else {
+                    null
+                }
+                list += TrackBuilder.Obs(d.id, d.corners.toXy(), ringLuma(frame, d.corners), tracked = false, pred = pred)
+                nowQuad[d.id] = d.corners
+                nowTracked[d.id] = false
+                lastDetectedUs[d.id] = t
+                detectedCount[d.id] = (detectedCount[d.id] ?: 0) + 1
+            }
+            if (tracker != null && prev != null) {
+                for ((id, q) in lastQuad) {
+                    if (id in nowQuad) continue
+                    // Pas de suivi d'un identifiant vu moins de 3 fois : probable faux positif.
+                    if ((detectedCount[id] ?: 0) < 3) continue
+                    if (t - (lastDetectedUs[id] ?: continue) > config.maxTrackMs * 1000) continue
+                    val tq = tracker.track(prev, frame, q) ?: continue
+                    list += TrackBuilder.Obs(id, tq.toXy(), ringLuma(frame, tq), tracked = true)
+                    nowQuad[id] = tq
+                    nowTracked[id] = true
+                }
+            }
+            lastQuad = nowQuad
+            lastWasTracked = nowTracked
+            prev = frame
+            obs.add(list)
             pts.add(t)
             if (source.durationUs > 0) {
                 val p = (t.toFloat() / source.durationUs).coerceIn(0f, 1f)
@@ -149,7 +196,7 @@ class TrackAnalyzer(private val detector: MarkerDetector, private val config: An
 
 /** Post-traitement pur (testable) : rejet des aberrations, trous, lissage aller-retour, fondus, qualité. */
 internal object TrackBuilder {
-    class Obs(val id: Int, val xy: FloatArray, val luma: Float)
+    class Obs(val id: Int, val xy: FloatArray, val luma: Float, val tracked: Boolean = false, val pred: FloatArray? = null)
 
     private class Filled(val xy: FloatArray, val source: SampleSource, val luma: Float)
 
@@ -161,13 +208,24 @@ internal object TrackBuilder {
         val warnings = ArrayList<String>()
         for (id in ids) {
             val raw = arrayOfNulls<FloatArray>(n)
+            val trk = arrayOfNulls<FloatArray>(n)
+            val pred = arrayOfNulls<FloatArray>(n)
             val luma = FloatArray(n) { Float.NaN }
-            for (i in 0 until n) perFrame[i].firstOrNull { it.id == id }?.let { raw[i] = it.xy; luma[i] = it.luma }
+            for (i in 0 until n) for (o in perFrame[i]) {
+                if (o.id != id) continue
+                if (o.tracked) trk[i] = o.xy else { raw[i] = o.xy; pred[i] = o.pred }
+                luma[i] = o.luma
+            }
             val rawCount = raw.count { it != null }
             val det = rejectOutliers(raw)
-            val segments = segments(det, pts, config.maxGapMs)
+            if (rawCount < 5) trk.fill(null) // faux positif probable : on ne prolonge pas
+            correctDrift(trk, det, pred)
+            val isTracked = BooleanArray(n) { det[it] == null && trk[it] != null }
+            for (i in 0 until n) if (isTracked[i]) det[i] = trk[i]
+            // Une détection isolée n'est gardée que si ce marqueur est vu ailleurs (sinon : faux positif probable).
+            val segments = segments(det, pts, config.maxGapMs, keepSingles = rawCount >= 5)
             val filled = arrayOfNulls<Filled>(n)
-            for ((s, e) in segments) fillAndSmooth(det, luma, pts, s, e, config, filled)
+            for ((s, e) in segments) fillAndSmooth(det, luma, pts, s, e, config, filled, isTracked)
             val samples = arrayOfNulls<MarkerSample>(n)
             for (i in 0 until n) filled[i]?.let { samples[i] = sample(id, it, 1f, config) }
             addFades(id, filled, pts, segments, config, samples)
@@ -178,7 +236,8 @@ internal object TrackBuilder {
             val last = raw.indexOfLast { it != null }
             var longestGap = 0L
             var prev = -1
-            for (i in first..last) if (raw[i] != null) {
+            // Trou = ni détecté ni suivi (le suivi garde l'overlay en place).
+            for (i in first..last) if (raw[i] != null || isTracked[i]) {
                 if (prev >= 0) longestGap = max(longestGap, (pts[i] - pts[prev]) / 1000 - frameMs(pts))
                 prev = i
             }
@@ -261,8 +320,9 @@ internal object TrackBuilder {
         return m
     }
 
-    /** Segments [début, fin] de détections séparées d'au plus maxGap ; un segment d'une seule image est ignoré. */
-    private fun segments(det: Array<FloatArray?>, pts: LongArray, maxGapMs: Long): List<Pair<Int, Int>> {
+    /** Segments [début, fin] de détections séparées d'au plus maxGap ; un segment d'une seule image est ignoré sauf si [keepSingles]. */
+    private fun segments(det: Array<FloatArray?>, pts: LongArray, maxGapMs: Long, keepSingles: Boolean): List<Pair<Int, Int>> {
+        val minCount = if (keepSingles) 1 else 2
         val out = ArrayList<Pair<Int, Int>>()
         var start = -1
         var last = -1
@@ -274,15 +334,40 @@ internal object TrackBuilder {
             } else if ((pts[i] - pts[last]) / 1000 <= maxGapMs + 1) {
                 last = i; count++
             } else {
-                if (count >= 2) out += start to last
+                if (count >= minCount) out += start to last
                 start = i; last = i; count = 1
             }
         }
-        if (start >= 0 && count >= 2) out += start to last
+        if (start >= 0 && count >= minCount) out += start to last
         return out
     }
 
-    private fun fillAndSmooth(det: Array<FloatArray?>, luma: FloatArray, pts: LongArray, s: Int, e: Int, config: AnalyzerConfig, out: Array<Filled?>) {
+    /**
+     * Le suivi dérive un peu : quand le marqueur est re-détecté, l'écart entre la position prédite
+     * par le suivi et la détection est réparti linéairement sur la période suivie.
+     */
+    private fun correctDrift(trk: Array<FloatArray?>, det: Array<FloatArray?>, pred: Array<FloatArray?>) {
+        var i = 0
+        while (i < trk.size) {
+            if (trk[i] == null || det[i] != null) { i++; continue }
+            val a = i
+            while (i < trk.size && trk[i] != null && det[i] == null) i++
+            val b = i - 1
+            val k = i
+            val d = if (k < det.size) det[k] else null
+            val p = if (k < pred.size) pred[k] else null
+            if (d != null && p != null) {
+                val len = (k - a + 1).toFloat()
+                for (m in a..b) {
+                    val w = (m - a + 1) / len
+                    val t = trk[m]!!
+                    trk[m] = FloatArray(8) { c -> t[c] + (d[c] - p[c]) * w }
+                }
+            }
+        }
+    }
+
+    private fun fillAndSmooth(det: Array<FloatArray?>, luma: FloatArray, pts: LongArray, s: Int, e: Int, config: AnalyzerConfig, out: Array<Filled?>, tracked: BooleanArray) {
         val len = e - s + 1
         val xy = Array(len) { FloatArray(8) }
         val lu = FloatArray(len)
@@ -300,12 +385,13 @@ internal object TrackBuilder {
                 }
             }
             det[i]!!.copyInto(xy[i - s])
+            if (tracked[i]) src[i - s] = SampleSource.TRACKED
             prev = i
         }
         // Luminosité : interpolation des mesures valides puis moyenne glissante.
         var lastL = Float.NaN
         for (i in 0 until len) {
-            val v = if (det[s + i] != null) luma[s + i] else Float.NaN
+            val v = if (det[s + i] != null && !tracked[s + i]) luma[s + i] else Float.NaN
             if (!v.isNaN()) lastL = v
             lu[i] = lastL
         }

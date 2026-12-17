@@ -36,6 +36,9 @@ class RealFootageTest {
         val residualUncovered: Int,
         val analysisMs: Long,
         val trackBytes: Int,
+        val gtMarkers: Int = 0,
+        val gtWithOverlay: Int = 0,
+        val gtCovered: Int = 0,
     )
 
     @Test
@@ -51,6 +54,9 @@ class RealFootageTest {
             assertTrue("${r.clip} : aucun marqueur", best != null)
             // Une fois couvert, plus aucun marqueur suivi ne doit être détectable.
             assertEquals("${r.clip} : marqueurs encore visibles sous l'overlay", 0, r.residualInCovered)
+            if (r.gtWithOverlay > 0) {
+                assertTrue("${r.clip} : vérité terrain hors overlay (${r.gtCovered}/${r.gtWithOverlay})", r.gtCovered >= r.gtWithOverlay * 0.99)
+            }
             assertTrue("${r.clip} : couverture < détection", best!!.coveredRatio + 1e-6f >= best.detectedRatio * 0.98f)
         }
     }
@@ -112,11 +118,30 @@ class RealFootageTest {
             }
         }
         File(out, "$base.track.bin").writeBytes(bytes)
+        // Vérité terrain du kit : chaque coin visible du marqueur doit être sous l'overlay.
+        var gtMarkers = 0
+        var gtWithOverlay = 0
+        var gtCovered = 0
+        GroundTruth.find(file.name)?.let { GroundTruth.parse(it) }?.let { gt ->
+            for ((i, markers) in gt.frames) {
+                if (i >= track.frames.size) continue
+                val ft = track.frames[i]
+                for (m in markers) {
+                    gtMarkers++
+                    val s = ft.marker(m.id)?.takeIf { it.opacity >= 1f } ?: continue
+                    gtWithOverlay++
+                    val q = SlotGeometry.overlayQuad(s.corners, SlotPlacement(m.id))
+                    val inFrame = m.corners.points().filter { it.x >= 0 && it.y >= 0 && it.x <= video.width && it.y <= video.height }
+                    if (inFrame.all { q.containsPoint(it) }) gtCovered++
+                }
+            }
+        }
         return ClipResult(
             clip = file.name, frames = track.frames.size, size = "${video.width}x${video.height}",
             perMarker = report.perMarker, warnings = report.warnings, renderedFrames = rendered, coveredFrames = covered,
             residualInCovered = resCovered, residualInFade = resFade, residualUncovered = resUncovered,
             analysisMs = analysisMs, trackBytes = bytes.size,
+            gtMarkers = gtMarkers, gtWithOverlay = gtWithOverlay, gtCovered = gtCovered,
         )
     }
 
@@ -133,6 +158,11 @@ class RealFootageTest {
             sb.append(String.format(Locale.ROOT, "| %s | %s | %d | %d | %.1f | %.1f | %d | %.0f | %.2f | %d | %d | %d | %d |\n",
                 r.clip, r.size, r.frames, id, q.detectedRatio * 100, q.coveredRatio * 100, q.longestGapMs, q.meanSidePx, q.jitterPx,
                 r.residualInCovered, r.residualInFade, r.residualUncovered, r.analysisMs))
+        }
+        sb.append("\n## Vérité terrain du kit de test (coins visibles sous l'overlay)\n\n| clip | marqueurs GT | avec overlay plein | coins tous couverts |\n|---|---|---|---|\n")
+        for (r in results) if (r.gtMarkers > 0) {
+            sb.append(String.format(Locale.ROOT, "| %s | %d | %d (%.1f %%) | %d (%.1f %%) |\n", r.clip, r.gtMarkers,
+                r.gtWithOverlay, 100.0 * r.gtWithOverlay / r.gtMarkers, r.gtCovered, 100.0 * r.gtCovered / maxOf(1, r.gtWithOverlay)))
         }
         sb.append("\n## Avertissements\n")
         for (r in results) for (w in r.warnings) sb.append("- ${r.clip} : $w\n")
