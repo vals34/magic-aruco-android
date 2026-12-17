@@ -112,7 +112,10 @@ class RenderInstrumentedTest {
         val baseMs = (System.nanoTime() - b0) / 1_000_000
         val durationMs = (report.track.frames.last().ptsUs - report.track.frames.first().ptsUs) / 1000
         Log.i(TAG, "$name : vidéo $durationMs ms, rendu overlay $renderMs ms, rendu sans slot $baseMs ms")
-        assertTrue("$name : overlay $renderMs ms vs copie $baseMs ms (vidéo $durationMs ms)", renderMs < baseMs * 3 / 2 + 1500)
+        // v0.7 : chaque marqueur (y compris ceux sans prédiction) est effacé pixel par pixel avec le papier
+        // filmé ; l'émulateur CI fait le GL en logiciel (SwiftShader), donc marge 2,5x (sur GPU de
+        // téléphone ce surcoût est négligeable devant l'encodage).
+        assertTrue("$name : overlay $renderMs ms vs copie $baseMs ms (vidéo $durationMs ms)", renderMs < baseMs * 5 / 2 + 2000)
         assertEquals(trackCount(src, "video/"), trackCount(out, "video/"))
         assertEquals(trackCount(src, "audio/"), trackCount(out, "audio/"))
         assertEquals("taille de sortie", report.track.width to report.track.height, after.track.width to after.track.height)

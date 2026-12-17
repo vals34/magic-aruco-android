@@ -316,12 +316,18 @@ vec3 applyLayer(vec3 color, int k, mat3 F, mat3 B, vec4 R, vec4 P) {
     if (uv.x > -0.3 && uv.x < 1.3 && uv.y > -0.3 && uv.y < 1.3) {
       vec2 blur = P.zw / R.zw;
       vec4 acc = vec4(0.0);
-      for (int t = 0; t < 5; t++) {
-        vec2 u = uv + blur * (float(t) * 0.25 - 0.5);
-        float inside = step(0.0, u.x) * step(u.x, 1.0) * step(0.0, u.y) * step(u.y, 1.0);
-        acc += ink(k, clamp(u, 0.0, 1.0)) * inside;
+      if (dot(blur, blur) < 1.0e-5) {
+        // Pas de bougé notable (cas courant) : une seule lecture.
+        float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+        acc = ink(k, clamp(uv, 0.0, 1.0)) * inside;
+      } else {
+        for (int t = 0; t < 5; t++) {
+          vec2 u = uv + blur * (float(t) * 0.25 - 0.5);
+          float inside = step(0.0, u.x) * step(u.x, 1.0) * step(0.0, u.y) * step(u.y, 1.0);
+          acc += ink(k, clamp(u, 0.0, 1.0)) * inside;
+        }
+        acc *= 0.2;
       }
-      acc *= 0.2;
       if (acc.a > 0.0) {
         // Texture prémultipliée : encre en mode produit sur le papier réel.
         comp *= vec3(1.0) - uH.x * (vec3(acc.a) - acc.rgb);
