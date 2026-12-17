@@ -1,137 +1,79 @@
 # Magic ArUco
 
-Application Android (Kotlin) de mentalisme / magie proche : une **vidéo tournée à l'avance** semble déjà contenir la prédiction (texte manuscrit, carte révélée, nombre affiché). En réalité, des **marqueurs ArUco** placés dans le plan définissent jusqu'à **4 emplacements (slots)** où l'appli incruste la prédiction **après** l'avoir reçue.
+Application Android (Kotlin, Jetpack Compose) de magie / mentalisme. Une **vidéo tournée à l'avance** semble déjà contenir la prédiction : un texte manuscrit, une carte à jouer ou un nombre. En réalité, des **marqueurs ArUco** imprimés et posés dans la scène marquent jusqu'à **4 emplacements**. L'appli y incruste la prédiction **après** l'avoir reçue, puis joue la vidéo rendue.
 
-**Statut 0.5.1** : pipeline offline complet. Composition directement en YUV dans la seule zone de l'overlay (plus de conversion couleur plein cadre), couleurs BT.601/709/2020 limitées ou pleines, flou de mouvement correct en rotation, échelle et décalage par slot. Logique pure couverte par des tests JVM ; **à valider sur appareils réels** avant un show (voir « Limites »).
+> **Version 0.6.0 : préversion.** Elle a passé les tests automatiques (JVM et émulateur Android, sur de vraies vidéos ArUco) mais **n'a pas encore été testée sur un vrai téléphone**. Faites une répétition complète avant tout spectacle.
 
-## Concept
+## Comment ça marche
 
-Le magicien montre un téléphone ou une tablette. La vidéo a l'air d'un rush authentique : la caméra bouge, la lumière change, un carton ou un écran dans le décor affiche déjà le nom, la carte ou le chiffre que le spectateur vient de nommer.
+1. **Avant le spectacle**, le téléphone qui jouera la vidéo (le *récepteur*) filme ou importe la vidéo de base, puis l'**analyse une seule fois** : il repère les marqueurs sur chaque image et enregistre leur trajectoire (`track.bin`) avec un rapport de qualité.
+2. **Pendant le tour**, un second téléphone (l'*émetteur*) envoie la prédiction en deux gestes.
+3. Le récepteur fait le **rendu hors ligne** : il pose sur chaque marqueur une image opaque (carte, texte ou nombre) qui couvre aussi sa marge blanche, en suivant la perspective. Il n'y a aucune détection pendant le show.
+4. Quand la vidéo est **prête**, l'émetteur vibre. Un tap sur le récepteur lance la lecture. La vidéo de base n'est jamais affichée.
 
-Déroulement typique :
+## Les deux rôles
 
-1. Une **vidéo de base** a été filmée avec un à quatre marqueurs ArUco visibles dans la scène (cadre, carnet, dos de carte, moniteur, etc.).
-2. Pendant le tour, l'assistant (ou le magicien) envoie la prédiction à l'appareil, soit sur le **réseau local** (Wi-Fi / hotspot, sans Internet), soit par **SMS** en secours.
-3. L'appli associe chaque prédiction à un **slot** (texte ou carte), après validation stricte du message.
-4. Un **pré-rendu hors ligne** (service de premier plan + WorkManager, écran éteint possible) parcourt la vidéo : détection du marqueur sur une image réduite, raffinement sub-pixel, **homographie**, projection avec `warpPerspective`, lissage One Euro des coins, interpolation si le marqueur disparaît un instant, **flou de mouvement** calqué sur le plan, puis ré-encodage **MediaCodec / Media3 Transformer**.
-5. La vidéo résultante est lue avec **ExoPlayer (Media3)**. Pour le spectateur, l'élément était « déjà » dans l'image.
+- **Récepteur** (le téléphone montré au public) : feuille de marqueurs, tournage guidé ou import, analyse, réglage des emplacements, mode show (QR et code d'appairage, puis lecture du résultat).
+- **Émetteur** (le téléphone discret) : appairage par QR ou par code à 6 chiffres, choix d'une carte, d'un texte ou d'un nombre par emplacement, envoi, suivi en direct (reçu → préparation x % → prêt → en lecture), « Rejouer » et « Nouveau tour ».
 
-Le pré-rendu offline est volontairement prioritaire sur un incruste temps réel : meilleure qualité, moins d'aléas pendant le show, bien moindre consommation batterie. Le compromis est un court délai entre la réception de la prédiction et le lancement de la lecture. Les choix techniques sont détaillés dans [ARCHITECTURE.md](ARCHITECTURE.md).
+## Guide du tour, pas à pas
 
-## Fonctionnalités
+1. **Imprimer la feuille de marqueurs.** Côté récepteur : *Feuille de marqueurs* → PDF A4 (marqueurs ArUco `DICT_6X6_250`, numéros 0 à 3). La feuille est aussi jointe à chaque release (`marqueurs-aruco-6x6-0-3-A4.pdf` / `.png`). Imprimez à 100 %, sans « ajuster à la page ».
+2. **Placer les marqueurs** dans le décor (carnet, cadre, dos de carte, écran…). Gardez la marge blanche autour de chaque marqueur.
+3. **Filmer la vidéo de base** avec l'appli (point vert ou rouge par marqueur, alerte si un marqueur est trop petit) ou importer une vidéo existante.
+4. **Lancer l'analyse** et lire le rapport : vert = bon, orange = utilisable avec des pertes, rouge = à refaire. Il indique pour chaque marqueur le pourcentage d'images détectées et la plus longue perte.
+5. **Régler les emplacements** (jusqu'à 4) : marqueur associé, type (texte manuscrit, carte ou nombre), valeur par défaut, échelle et décalage.
+6. **Appairer l'émetteur** : en mode show, le récepteur affiche un QR et un code à 6 chiffres. L'émetteur scanne le QR ou tape le code. Les deux téléphones doivent être sur le même Wi-Fi ou sur le partage de connexion de l'un d'eux (utile si le Wi-Fi de la salle isole les appareils). Aucun accès Internet n'est nécessaire.
+7. **Envoyer la prédiction** depuis l'émetteur (par exemple « Dame de cœur »). Le rendu démarre aussitôt sur le récepteur, et l'émetteur vibre quand la vidéo est prête.
+8. **Jouer** : un tap sur le récepteur lance la vidéo rendue. Un appui long revient à l'attente pour un nouveau tour.
 
-- **Tracking ArUco** (OpenCV, `ArucoDetector`, dictionnaire `DICT_6X6_250` par défaut), détection à résolution réduite, raffinement sub-pixel.
-- **Pré-rendu offline** sur `Dispatchers.Default`, annulable, buffers `Mat` / tableaux réutilisés, encodage MediaCodec (H.264), audio recopié, rotation conservée.
-- **Lecture** : Media3 ExoPlayer, relâché dans `onStop`.
-- **Communication** : serveur TCP local (timeouts, taille max, relance) et réception SMS validée (liste blanche d'expéditeurs optionnelle).
-- **4 slots maximum**, parseur strict, longueur de contenu limitée.
-- **Flou et mouvement** : filtre One Euro sur les coins, hold 250 ms avec extrapolation bornée et fondu de sortie, flou de mouvement calé sur la vitesse de **chaque coin** (obturateur 180°) : noyau directionnel en translation, moyenne de poses sous-frame en rotation / zoom rapide.
-- **Incrustation** : homographie 4 points sur les coins ArUco, alpha prémultiplié, bords adoucis, texte auto-ajusté / face de carte, **échelle et décalage par slot** dans le plan du marqueur (`scale=`, `dx=`, `dy=` dans le message).
-- **Stabilité appareil** : service de premier plan avec notification de progression, WorkManager pour survivre à une éviction, StrictMode en debug.
+Secours SMS : le récepteur accepte aussi une prédiction par SMS signé avec la clé d'appairage (anti-rejeu, fenêtre de 30 min, liste blanche d'expéditeurs dans les réglages).
 
-## Structure du projet
+## Conseils pour une bonne détection
 
-```
-magic-aruco-android/
-├── README.md
-├── ARCHITECTURE.md
-├── settings.gradle.kts
-├── build.gradle.kts
-├── gradlew
-├── gradle/wrapper/
-├── gradle/libs.versions.toml
-├── app/
-│   ├── build.gradle.kts
-│   └── src/
-│       ├── main/
-│       │   ├── AndroidManifest.xml
-│       │   ├── java/com/vals34/magic/
-│       │   │   ├── communication/   # parseur, réseau local, SMS
-│       │   │   ├── video/           # tracking, lissage, pré-rendu, lecture, service
-│       │   │   ├── overlay/         # modèle Slot + rendu 2D à projeter
-│       │   │   └── ui/              # MainActivity
-│       │   ├── assets/markers/
-│       │   ├── assets/videos/
-│       │   └── res/
-│       └── test/                    # tests JVM (slots, parseur, One Euro, YUV, blend, flou, timing)
-└── tools/generate_markers.py
-```
+- **Taille** : chaque marqueur doit mesurer **au moins 55 px de côté** dans la vidéo (équivalent 1080p). Plus il est grand, mieux c'est.
+- **Lumière** : un éclairage franc et régulier, sans reflet sur le papier. Évitez le contre-jour et le flou de bougé.
+- **À plat** : collez la feuille sur un support rigide. Un marqueur courbé ou plié est mal détecté.
+- Gardez les marqueurs **entièrement dans le cadre** et évitez de les masquer longtemps : l'appli comble les courtes pertes, pas les longues.
+- Vérifiez toujours le rapport d'analyse, puis faites un essai complet avant le show.
 
-## Prérequis et compilation
+## Installation
 
-- JDK **17**
-- Android SDK **35** (platforms + build-tools)
-- Android Gradle Plugin 8.8.2 (Kotlin 2.1.10) et Gradle **8.11.1** via le wrapper
+Téléchargez l'APK depuis la [page des releases](https://github.com/vals34/magic-aruco-android/releases) :
 
-```bash
-./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease test lint
-```
+- `magic-aruco-0.6.0-arm64-v8a.apk` : la plupart des téléphones récents ;
+- `magic-aruco-0.6.0-armeabi-v7a.apk` : anciens téléphones 32 bits ;
+- `magic-aruco-0.6.0-universal.apk` : fonctionne partout (plus lourd).
 
-Les APK sont splittés par ABI + un APK universel. Le build release est minifié et signé avec le keystore **debug** (remplacer avant un sideload de show).
+**Important : si la version 0.5.1 est installée, désinstallez-la d'abord.** La 0.6.0 est signée avec une nouvelle clé, et Android refuse la mise à jour par-dessus une signature différente.
 
-## Compatibilité
+Android 8.0 (API 26) minimum. L'appli fonctionne sans les services Google Play.
 
-| Élément | Choix |
-|---|---|
-| Android | **minSdk 26** / **targetSdk 35** |
-| ABI | arm64-v8a, armeabi-v7a, x86_64, x86 + universel |
-| Encodeur | H.264 Baseline, MediaCodec |
+## Développement
 
-## Protocole (rappel)
-
-`slot=<0-3>;type=TEXT|CARD[;marker=<id>][;scale=<0.25-4>][;dx=<±3>][;dy=<±3>];content=...`
-
-Exemple : `slot=0;type=CARD;scale=1.4;dy=-0.2;content=As de pique`. `scale`, `dx` et `dy` sont exprimés en côtés de marqueur, dans son plan (perspective respectée).
-
-## Pipeline de pré-rendu (0.5.1)
+Modules : `:vision` (JVM pur : détection OpenCV ArUco, suivi par flux optique, `track.bin`), `:render` (Android : analyse MediaCodec, rendu Media3 Transformer + effet GL), `:link` (appairage, protocole JSON signé HMAC, accusés et statuts, découverte NSD + UDP, SMS) et `:app` (interface Compose en français, service de rendu unique). Voir [PLAN-v0.6.md](PLAN-v0.6.md) et [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```
-MediaExtractor ─▶ décodeur MediaCodec (Image YUV_420_888 ; repli buffer NV12/I420 si refus du YUV flexible)
-   ─▶ I420 compact : rowStride / pixelStride / crop validés → NV12, NV21, I420     (YuvConverter)
-   ─▶ plan Y (vue, sans conversion) ─▶ ArUco réduit + sub-pixel + One Euro          (MarkerTracker)
-   ─▶ frame de sortie I420 : copie brute, ou resize Y/U/V plan par plan si le plan réduit la taille
-   ─▶ par slot, dans sa seule ROI (alignée sur 2 px) :
-        quad du slot = homographie carré unité → coins (échelle / décalage)          (QuadMath)
-        warp de l'overlay ; flou : noyau (translation) ou N poses sous-frame (rotation)
-        ROI → RGBA avec la matrice de la vidéo (BT.601/709/2020, limitée/pleine)     (ColorConvert)
-        blend prémultiplié, puis réécriture des seuls pixels couverts                (OverlayCompositor)
-   ─▶ encodeur H.264 (Image d'entrée, sinon buffer NV12/I420), métadonnées couleur de la source recopiées
-   ─▶ MediaMuxer MP4 ◀─ piste audio AAC/Opus/AMR recopiée et entrelacée par PTS
+./gradlew test lint assembleDebug      # tests JVM, lint, APK debug
+./gradlew connectedDebugAndroidTest    # tests émulateur (lancés par la CI GitHub, avec KVM)
 ```
 
-- **Performance** : aucune conversion couleur plein cadre. Une frame sans marqueur = une copie mémoire ; avec marqueur, le coût est proportionnel à la surface de l'overlay. Les pixels hors overlay sont bit à bit ceux du décodeur.
-- **Timestamps** : PTS source conservés (strictement croissants), décimation si le plan baisse la cadence, EOS en mode buffer.
-- **Rotation** : indication de rotation du conteneur recopiée (`setOrientationHint`).
-- **Robustesse** :
-  - stride, slice-height et crop incohérents bornés ;
-  - repli de configuration du décodeur et de l'encodeur ;
-  - annulation, contre-pression, watchdog codec (10 s) ;
-  - sortie `.part` renommée seulement en cas de succès ; OOM et `CodecException` convertis en message lisible.
+Le test `EndToEndTest` enchaîne, sur une vraie vidéo versionnée, import → analyse → prédiction → rendu → ré-détection, puis un échange émetteur ↔ récepteur en boucle locale jusqu'à « prêt ». Aucune vidéo de test n'est générée : seules de vraies vidéos publiques sont utilisées.
 
-## Statut
+Pour signer une release, la clé et ses mots de passe restent **hors du dépôt** : `MAGIC_KEYSTORE_PROPERTIES=/chemin/keystore.properties ./gradlew :app:assembleRelease`.
 
-**0.5.1** : pipeline complet, build release + lint OK, 87 tests JVM (×2 variantes).
+## Projets réutilisés et licences
 
-## Limites / à tester sur appareils réels
+| Élément | Source | Licence |
+|---|---|---|
+| Détection ArUco, génération des marqueurs | [OpenCV](https://github.com/opencv/opencv) (AAR Android ; [openpnp/opencv](https://github.com/openpnp/opencv) pour les tests JVM) | Apache-2.0 / BSD-3 |
+| Rendu vidéo, effet GL, lecture | [androidx/media](https://github.com/androidx/media) (Media3 Transformer, ExoPlayer) | Apache-2.0 |
+| Caméra | [CameraX](https://developer.android.com/jetpack/androidx/releases/camera) (d'après android/camera-samples) | Apache-2.0 |
+| Scan et affichage du QR | [journeyapps/zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded) | Apache-2.0 |
+| Découverte locale | Android NsdManager (plateforme) | Apache-2.0 |
+| Police manuscrite | [Caveat](https://github.com/googlefonts/caveat) (Google Fonts) | SIL OFL-1.1 |
+| Faces des cartes | [AustinGabriel/Public-Domain-and-CC0-Playing-Cards](https://github.com/AustinGabriel/Public-Domain-and-CC0-Playing-Cards) | CC0-1.0 |
+| Vidéos ArUco des tests | [nishant-1-5/aruco_detection](https://github.com/nishant-1-5/aruco_detection) (et, dans `testkit/`, d'autres vidéos publiques avec leur licence) | BSD-2-Clause, etc. |
+| Émulateur de la CI | [ReactiveCircus/android-emulator-runner](https://github.com/ReactiveCircus/android-emulator-runner) | Apache-2.0 |
 
-- **Aucun test instrumenté.** Les chemins MediaCodec sont à vérifier sur au moins 2 ou 3 téléphones (Qualcomm, MediaTek, Exynos, dont le Moto G Stylus 2022) :
-  - strides réels ;
-  - repli buffer ;
-  - métadonnées couleur acceptées par l'encodeur ;
-  - synchro audio/vidéo.
-- **Performance** à mesurer sur entrée de gamme (cible : 720p ≥ temps réel ×0,5). Pas de chemin Surface/GPU : écarté volontairement (gain résiduel faible, risque de divergence selon les GPU).
-- **HDR / 10 bits** (HEVC Main10, HLG/PQ) non géré : la source doit être en SDR 8 bits.
-- **Audio** recopié sans réencodage ; les formats non muxables en MP4 (Vorbis…) sont ignorés.
-- **Flou** : poses interpolées linéairement sur la fenêtre d'obturation (approximation suffisante en dessous d'environ 45° par frame).
-- Pas d'adaptation lumière / grain de l'overlay. Release signée avec le keystore debug.
-
-## Feuille de route
-
-1. Validation terrain (rushs réels, plusieurs SoC) + test instrumenté encode/décode.
-2. Adaptation lumière / grain de l'overlay à la scène.
-3. UI « show » : plein écran, bascule automatique vers la lecture, réglage visuel de `scale` / `dx` / `dy`.
-4. Liste blanche SMS obligatoire en usage réel, jeton partagé sur le serveur local.
-
-## Licence
-
-Dépôt privé (`vals34/magic-aruco-android`). Usage personnel.
+Détail par module : [render/THIRD_PARTY.md](render/THIRD_PARTY.md), `link/README.md`, `app/src/main/assets/licenses/`.
