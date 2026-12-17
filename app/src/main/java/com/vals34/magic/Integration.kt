@@ -45,6 +45,7 @@ class AndroidDeps(
     // Faces de cartes CC0 (AustinGabriel) + police Caveat (OFL), fournies par :render.
     override val overlays: OverlayFactory = AndroidOverlayFactory(context)
     override val engine = ShowEngine(store, renderer(), overlays, launcher = { RenderService.start(context) })
+        .apply { debugCorners = { settings.settings.value.debugCorners } }
     override val analyzer: BaseVideoAnalyzer = AndroidBaseVideoAnalyzer(context)
 
     private val linkPrefs = context.getSharedPreferences(LINK_PREFS, Context.MODE_PRIVATE)

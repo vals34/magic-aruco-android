@@ -28,8 +28,8 @@ android {
         applicationId = "com.vals34.magic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.6.1"
+        versionCode = 9
+        versionName = "0.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -84,7 +84,7 @@ android {
             isEnable = true
             reset()
             include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-            isUniversalApk = true
+            isUniversalApk = false // 0.7 : seuls arm64-v8a et armeabi-v7a sont livrés (l APK universel de 160 Mo faisait manquer de mémoire la CI)
         }
     }
 
@@ -151,6 +151,8 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
+    // Icônes du lecteur façon VLC (Material Icons, Apache-2.0) ; R8 ne garde que celles utilisées.
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
@@ -193,6 +195,7 @@ dependencies {
     testImplementation("io.github.takahirom.roborazzi:roborazzi-junit-rule:$roborazzi")
 
     androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform("androidx.compose:compose-bom:$composeBom"))

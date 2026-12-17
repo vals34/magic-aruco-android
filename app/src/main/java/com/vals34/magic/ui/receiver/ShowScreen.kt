@@ -38,7 +38,7 @@ import java.io.File
 /** Texte d'état discret du mode show (null = rien à afficher). */
 fun showStatusLabel(show: ShowState, connected: Boolean): String? = when (show) {
     ShowState.Waiting -> if (connected) "• En attente · émetteur connecté" else "• En attente de l'émetteur"
-    is ShowState.Rendering -> "• Préparation ${(show.fraction * 100).toInt()} %"
+    is ShowState.Rendering -> "• Préparation…"
     is ShowState.Failed -> "! Erreur"
     is ShowState.Ready -> null
 }
@@ -96,7 +96,7 @@ fun ShowScreen(
                 val dim = Color(0xFF8A8A8A)
                 Text(
                     when (show) {
-                        is ShowState.Rendering -> "Prédiction reçue · préparation de la vidéo ${(show.fraction * 100).toInt()} %"
+                        is ShowState.Rendering -> "Prédiction reçue · préparation de la vidéo…"
                         else -> "Émetteur connecté · en attente d'une prédiction"
                     },
                     color = dim,

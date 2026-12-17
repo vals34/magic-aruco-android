@@ -36,7 +36,7 @@ class Media3PredictionRenderer(private val context: Context) : PredictionRendere
         request.output.parentFile?.mkdirs()
         request.output.delete()
         val item = EditedMediaItem.Builder(MediaItem.fromUri(request.source))
-            .setEffects(Effects(emptyList(), listOf(TrackOverlayEffect(request.track, request.overlays))))
+            .setEffects(Effects(emptyList(), listOf(TrackOverlayEffect(request.track, request.overlays, request.eraseUnassigned, request.debug))))
             .build()
         @Suppress("DEPRECATION") // Builder(Set<trackType>) exige de connaître les pistes à l'avance.
         val sequence = EditedMediaItemSequence.Builder(item).build()

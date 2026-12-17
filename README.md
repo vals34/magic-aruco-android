@@ -2,7 +2,22 @@
 
 Application Android (Kotlin, Jetpack Compose) de magie / mentalisme. Une **vidéo tournée à l'avance** semble déjà contenir la prédiction : un texte manuscrit, une carte à jouer ou un nombre. En réalité, des **marqueurs ArUco** imprimés et posés dans la scène marquent jusqu'à **4 emplacements**. L'appli y incruste la prédiction **après** l'avoir reçue, puis joue la vidéo rendue.
 
-> **Version 0.6.0 : préversion.** Elle a passé les tests automatiques (JVM et émulateur Android, sur de vraies vidéos ArUco) mais **n'a pas encore été testée sur un vrai téléphone**. Faites une répétition complète avant tout spectacle.
+> **Version 0.7.0 : préversion.** Tests automatiques (JVM sur vraies vidéos, émulateur Android en CI). Les 0.6.x ont été essayées sur de vrais téléphones ; la 0.7 doit l'être à son tour. Faites une répétition complète avant tout spectacle.
+
+## Nouveau en 0.7 : « Galerie »
+
+- **Deux icônes, un seul APK** (même `applicationId`, s'installe par-dessus la 0.6.1) :
+  - **Galerie** (icône « photo_library ») : téléphone de show. Ouvre **directement** la galerie, sans menu ni choix de rôle.
+  - **Télécommande** (icône « settings_remote ») : usage opérateur (émetteur, préparation de la vidéo, appairage, réglages).
+  - Sur le téléphone de show, on peut **masquer l'icône Télécommande** : *Réglages → Galerie (mode spectacle) → Masquer l'icône « Télécommande »*. Pour la retrouver : Galerie → **appui long sur le titre « Vidéos »** (menu opérateur) → Réglages → décocher. (Ou, depuis un PC : `adb shell pm enable com.vals34.magic/.ui.MainActivity`.)
+- **Galerie** : les vraies vidéos du téléphone (DCIM/Camera, Movies, etc., via MediaStore, permission « vidéos » demandée au premier lancement), avec miniatures, durées et dates. La **vidéo du tour est en 3e position**, datée entre la 2e et la 3e vidéo réelle et nommée comme ses voisines (ex. `VID_20261214_183012`). Sa miniature est une vraie image de la vidéo de base, marqueurs effacés. Elle n'est jamais ajoutée à la vraie galerie du téléphone (fichier privé de l'appli).
+- **Code** : toucher la vidéo du tour demande un code (« Dossier sécurisé »). **Code par défaut : 1234**, modifiable (4 à 8 chiffres) dans les Réglages, stocké haché. Ensuite un écran **« Analyse de la médiathèque… »** (barre orange indéterminée, dossiers réels qui défilent, **aucun pourcentage**) cache le rendu jusqu'à ce que la vidéo soit prête, puis la lecture démarre. Appui long sur cet écran = mode show opérateur (appairage, état).
+- **Lecteur façon VLC** (Media3 ExoPlayer, sans code ni logo VLC) : tap = contrôles, double tap gauche/droite = −10 s / +10 s, glissé vertical gauche = luminosité, droite = volume, glissé horizontal = avance/recul, barre orange, verrou, format d'image, lecture automatique.
+- **Remplacement du marqueur** : le marqueur est effacé **image par image avec le papier filmé autour de lui** (interpolation de bord « Coons patch » sur un anneau dans la marge blanche, lumière et ombre suivies), puis la prédiction est **imprimée en mode produit** (l'encre prend l'éclairage, le blanc de la carte devient le papier réel). Les **marqueurs sans prédiction sont effacés** aussi. Homographie inverse par pixel (perspective exacte). Un emplacement ne peut plus partager son marqueur avec un autre (échange automatique dans le réglage, réattribution au rendu).
+- **Diagnostic** : *Réglages → Diagnostic : dessiner les coins suivis* trace en vert le marqueur suivi et en rouge la zone remplacée dans la vidéo rendue.
+- Plus aucun pourcentage de progression en mode show, sur l'émetteur ni dans la notification (« Analyse de la médiathèque… »).
+
+Crédits des icônes : [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Comment ça marche
 

@@ -15,6 +15,10 @@ data class RenderRequest(
     val track: TrackData,
     val overlays: List<SlotOverlaySpec>,
     val output: File,
+    /** Efface aussi les marqueurs présents sans prédiction (v0.7). */
+    val eraseUnassigned: Boolean = true,
+    /** Dessine les coins suivis (diagnostic d'alignement). */
+    val debug: Boolean = false,
 )
 
 sealed interface RenderProgress {
@@ -45,4 +49,5 @@ interface OverlayFactory {
     fun card(code: String): Bitmap
 }
 
-data class TextStyle(val inkArgb: Int = 0xFF1A1A1A.toInt(), val paperArgb: Int = 0xFFF5F5F0.toInt(), val handwriting: Boolean = true)
+/** [paperArgb] transparent (défaut v0.7) : pas de fond, le papier vient de la vidéo. */
+data class TextStyle(val inkArgb: Int = 0xFF1A1A1A.toInt(), val paperArgb: Int = 0x00000000, val handwriting: Boolean = true)

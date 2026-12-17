@@ -1,7 +1,9 @@
 package com.vals34.magic.ui
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -53,7 +55,8 @@ import com.vals34.magic.ui.emitter.EmitterViewModel
 import com.vals34.magic.ui.receiver.AnalysisScreen
 import com.vals34.magic.ui.receiver.ReceiverHomeScreen
 import com.vals34.magic.ui.receiver.RecordRoute
-import com.vals34.magic.ui.receiver.ResultPlayer
+import com.vals34.magic.ui.gallery.GalleryHost
+import com.vals34.magic.ui.gallery.VlcLikePlayer
 import com.vals34.magic.ui.receiver.ManualTestScreen
 import com.vals34.magic.ui.receiver.SetupViewModel
 import com.vals34.magic.ui.receiver.SheetScreen
@@ -64,12 +67,41 @@ import com.vals34.magic.ui.receiver.VideoScreen
 import com.vals34.magic.ui.theme.MagicTheme
 import java.io.File
 
-class MainActivity : ComponentActivity() {
+/** Point d'entrée d'une icône du lanceur (même APK, même applicationId). */
+enum class Entry { GALLERY, OPERATOR }
+
+/** Icône « Télécommande » : émetteur, préparation de la vidéo, appairage, réglages (menu opérateur). */
+open class MainActivity : ComponentActivity() {
+    protected open val entry: Entry = Entry.OPERATOR
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val deps = (application as MagicApplication).deps
-        setContent { MagicApp(deps) }
+        if (entry == Entry.GALLERY && deps.settings.settings.value.role != Role.RECEIVER) {
+            // La Galerie est toujours le téléphone de show : pas de choix de rôle à l'ouverture.
+            deps.settings.update { it.copy(role = Role.RECEIVER) }
+        }
+        setContent { MagicApp(deps, entry) }
+    }
+}
+
+/** Icône « Galerie » : ouvre directement la galerie (mode show), jamais le menu opérateur. */
+class GalleryActivity : MainActivity() {
+    override val entry: Entry = Entry.GALLERY
+}
+
+/** Afficher / masquer l'icône « Télécommande » du lanceur (la Galerie reste toujours visible). */
+object LauncherIcons {
+    fun remoteVisible(ctx: Context): Boolean =
+        ctx.packageManager.getComponentEnabledSetting(ComponentName(ctx, MainActivity::class.java)) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+
+    fun setRemoteVisible(ctx: Context, visible: Boolean) {
+        ctx.packageManager.setComponentEnabledSetting(
+            ComponentName(ctx, MainActivity::class.java),
+            if (visible) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP,
+        )
     }
 }
 
@@ -85,17 +117,22 @@ object Routes {
     const val SETTINGS = "settings"
     const val MANUAL = "manual"
     const val EMITTER = "emitter"
+    const val GALLERY = "gallery"
 
-    fun home(role: Role?) = when (role) { null -> ROLE; Role.RECEIVER -> RECEIVER; Role.EMITTER -> EMITTER }
+    fun home(role: Role?, gallery: Boolean = false) = when (role) {
+        null -> ROLE
+        Role.RECEIVER -> if (gallery) GALLERY else RECEIVER
+        Role.EMITTER -> EMITTER
+    }
 }
 
 @Composable
-fun MagicApp(deps: MagicDeps) {
+fun MagicApp(deps: MagicDeps, entry: Entry = Entry.OPERATOR) {
     val settings by deps.settings.settings.collectAsStateWithLifecycle()
     val nav = rememberNavController()
     val dim = settings.role == Role.EMITTER && settings.dimEmitter
     MagicTheme(dim = dim) {
-        NavHost(nav, startDestination = Routes.home(settings.role)) {
+        NavHost(nav, startDestination = remember { if (entry == Entry.GALLERY) Routes.GALLERY else Routes.home(settings.role) }) {
             composable(Routes.ROLE) {
                 RoleScreen { role ->
                     deps.settings.update { it.copy(role = role) }
@@ -103,6 +140,16 @@ fun MagicApp(deps: MagicDeps) {
                 }
             }
             composable(Routes.RECEIVER) { ReceiverHomeRoute(deps, nav) }
+            composable(Routes.GALLERY) {
+                val vm = showVm(deps)
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                GalleryHost(
+                    store = deps.store, settings = settings, show = ui.show,
+                    onRetry = vm::retry, onPlaying = vm::onPlaying,
+                    onOperator = { nav.navigate(Routes.RECEIVER) { launchSingleTop = true } },
+                    onOperatorShow = { nav.navigate(Routes.SHOW) { launchSingleTop = true } },
+                )
+            }
             composable(Routes.SHEET) { SheetRoute(deps) { nav.popBackStack() } }
             composable(Routes.VIDEO) {
                 val vm = setupVm(deps)
@@ -148,6 +195,10 @@ fun MagicApp(deps: MagicDeps) {
                     onResetProject = { deps.engine.reset(); deps.store.resetAll(); setup.refresh() },
                     onManualTest = if (settings.role == com.vals34.magic.data.Role.RECEIVER) ({ nav.navigate(Routes.MANUAL) }) else null,
                     onBack = { nav.popBackStack() },
+                    onSettings = { t -> deps.settings.update(t) },
+                    remoteIconVisible = remember { mutableStateOf(LauncherIcons.remoteVisible(ctx)) }.let { st ->
+                        st.value to { v: Boolean -> LauncherIcons.setRemoteVisible(ctx, v); st.value = v }
+                    },
                 )
             }
             composable(Routes.MANUAL) {
@@ -162,6 +213,16 @@ fun MagicApp(deps: MagicDeps) {
             composable(Routes.EMITTER) { EmitterRoute(deps, dim) { nav.navigate(Routes.SETTINGS) } }
         }
     }
+}
+
+/**
+ * Mode show partagé par la galerie et l'écran opérateur (portée : activité) : l'écoute de
+ * l'émetteur et le rendu continuent pendant qu'on navigue dans la galerie.
+ */
+@Composable
+private fun showVm(deps: MagicDeps): ShowViewModel {
+    val owner = LocalActivity.current as ComponentActivity
+    return viewModel<ShowViewModel>(viewModelStoreOwner = owner, factory = viewModelFactory { initializer { ShowViewModel(deps) } })
 }
 
 private fun NavHostController.goHome(role: Role) {
@@ -201,6 +262,9 @@ private fun ReceiverHomeRoute(deps: MagicDeps, nav: NavHostController) {
         onSlots = { nav.navigate(Routes.SLOTS) },
         onShow = { nav.navigate(Routes.SHOW) },
         onSettings = { nav.navigate(Routes.SETTINGS) },
+        onGallery = {
+            if (!nav.popBackStack(Routes.GALLERY, inclusive = false)) nav.navigate(Routes.GALLERY) { popUpTo(Routes.RECEIVER) { inclusive = true } }
+        },
     )
 }
 
@@ -236,7 +300,7 @@ private fun sharePdf(ctx: Context, pdf: MarkerSheetPdf): String? = runCatching {
 
 @Composable
 private fun ShowRoute(deps: MagicDeps, onManualTest: () -> Unit, onExit: () -> Unit) {
-    val vm: ShowViewModel = viewModel(factory = viewModelFactory { initializer { ShowViewModel(deps) } })
+    val vm = showVm(deps)
     val ui by vm.ui.collectAsStateWithLifecycle()
     val view = LocalView.current
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -257,7 +321,7 @@ private fun ShowRoute(deps: MagicDeps, onManualTest: () -> Unit, onExit: () -> U
         qr = { pairing -> runCatching { BarcodeEncoder().encodeBitmap(pairing.toQrPayload(), BarcodeFormat.QR_CODE, 512, 512) }.getOrNull() },
         onReset = vm::reset, onRetry = vm::retry, onExit = onExit,
         onManualTest = onManualTest,
-        player = { file -> ResultPlayer(file, onLongPress = vm::reset, onPlay = vm::onPlaying) },
+        player = { file -> VlcLikePlayer(android.net.Uri.fromFile(file), file.nameWithoutExtension, onBack = vm::reset, onFirstPlay = vm::onPlaying) },
     )
 }
 

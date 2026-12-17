@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Glyphe « photo_library » (Material Symbols Outlined, remplie), Google, Apache-2.0 :
+  https://github.com/google/material-design-icons/blob/master/symbols/android/photo_library/materialsymbolsoutlined/photo_library_fill1_24px.xml
+  Seul ajout : mise à l'échelle et centrage dans la zone sûre d'une icône adaptative (108 dp).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <group
+      android:scaleX="0.0625"
+      android:scaleY="0.0625"
+      android:translateX="24"
+      android:translateY="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M360,560L760,560L622,380L530,500L468,420L360,560ZM320,720Q287,720 263.5,696.5Q240,673 240,640L240,160Q240,127 263.5,103.5Q287,80 320,80L800,80Q833,80 856.5,103.5Q880,127 880,160L880,640Q880,673 856.5,696.5Q833,720 800,720L320,720ZM160,880Q127,880 103.5,856.5Q80,833 80,800L80,240L160,240L160,800Q160,800 160,800Q160,800 160,800L720,800L720,880L160,880Z"/>
+  </group>
+</vector>

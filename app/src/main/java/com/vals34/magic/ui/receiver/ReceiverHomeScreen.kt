@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -17,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.vals34.magic.data.Grade
 import com.vals34.magic.ui.components.Dot
@@ -33,6 +35,8 @@ fun ReceiverHomeScreen(
     onSlots: () -> Unit,
     onShow: () -> Unit,
     onSettings: () -> Unit,
+    /** Retour à la galerie (mode spectacle v0.7) ; null = masqué. */
+    onGallery: (() -> Unit)? = null,
 ) {
     ScreenScaffold("Récepteur", actions = {
         IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Réglages") }
@@ -61,6 +65,11 @@ fun ReceiverHomeScreen(
         Step(4, "Prédictions", "${ui.enabledSlots.size} emplacement(s) actif(s) : texte manuscrit ou carte.", null, onSlots)
         Button(onClick = onShow, enabled = ui.readyForShow, modifier = Modifier.fillMaxWidth().height(56.dp)) {
             Text("5. Mode show")
+        }
+        if (onGallery != null) {
+            OutlinedButton(onClick = onGallery, modifier = Modifier.fillMaxWidth().testTag("home-gallery")) {
+                Text("Galerie (spectacle) : la vidéo du tour en 3e position")
+            }
         }
         if (!ui.readyForShow) {
             Text("Le mode show s'active quand la vidéo est analysée et qu'au moins un emplacement est actif.", style = MaterialTheme.typography.bodySmall)
