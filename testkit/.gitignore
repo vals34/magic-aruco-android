@@ -1,0 +1,6 @@
+_sources/
+baseline_out/
+__pycache__/
+*.pyc
+.venv/
+clips/6x6_nishant3_rot90_meta.mp4

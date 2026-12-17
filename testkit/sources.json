@@ -1,0 +1,371 @@
+{
+  "description": "Clips reels de marqueurs ArUco imprimes, extraits de videos publiques. Aucune image synthetique.",
+  "clips": [
+    {
+      "clip": "6x6_nishant1_handheld_turn.mp4",
+      "scenario": "feuille tenue a la main, rotations dans le plan et en perspective ; passages ou le detecteur decroche",
+      "dictionary": "DICT_6X6_250",
+      "eval_ids": null,
+      "width": 848,
+      "height": 382,
+      "frames": 211,
+      "fps": 30.0,
+      "duration_s": 7.033,
+      "rotation_clockwise": 0,
+      "size_bytes": 632433,
+      "sha256": "acb2d46be4489e47373d844d8619716938aab583f3f0e6f664000f478ac468c6",
+      "source": {
+        "repository": "https://github.com/nishant-1-5/aruco_detection",
+        "file_url": "https://github.com/nishant-1-5/aruco_detection/blob/main/sample_videos/aruco1.mp4",
+        "path": "sample_videos/aruco1.mp4",
+        "sha256": "29cc50fe1003bec9614ebfd636b0b5774b7dbb79ab79439d815ce05974efb686",
+        "segment_s": [
+          0.0,
+          7.0
+        ],
+        "license": "BSD-2-Clause",
+        "license_url": "https://opensource.org/license/bsd-2-clause",
+        "attribution": "nishant-1-5/aruco_detection (GitHub), BSD-2-Clause"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime"
+    },
+    {
+      "clip": "6x6_nishant2_handheld_fast.mp4",
+      "scenario": "feuille posee puis bougee a la main, mouvement rapide vers la fin",
+      "dictionary": "DICT_6X6_250",
+      "eval_ids": null,
+      "width": 848,
+      "height": 382,
+      "frames": 241,
+      "fps": 30.0,
+      "duration_s": 8.033,
+      "rotation_clockwise": 0,
+      "size_bytes": 888687,
+      "sha256": "0a37e946e4afcaf16a2fe7ebfea7cada946996d72b2f0767ec1847e847458854",
+      "source": {
+        "repository": "https://github.com/nishant-1-5/aruco_detection",
+        "file_url": "https://github.com/nishant-1-5/aruco_detection/blob/main/sample_videos/aruco2.mp4",
+        "path": "sample_videos/aruco2.mp4",
+        "sha256": "5d32489c34fca6fabc4d7ba1cad732c3aba8d45af08a3b2ed93af7008bb287d3",
+        "segment_s": [
+          2.0,
+          10.0
+        ],
+        "license": "BSD-2-Clause",
+        "license_url": "https://opensource.org/license/bsd-2-clause",
+        "attribution": "nishant-1-5/aruco_detection (GitHub), BSD-2-Clause"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime"
+    },
+    {
+      "clip": "6x6_nishant3_static_then_move.mp4",
+      "scenario": "camera quasi fixe (tremblement leger) puis deplacement lent",
+      "dictionary": "DICT_6X6_250",
+      "eval_ids": null,
+      "width": 848,
+      "height": 478,
+      "frames": 241,
+      "fps": 30.0,
+      "duration_s": 8.033,
+      "rotation_clockwise": 0,
+      "size_bytes": 515456,
+      "sha256": "36ef80e6433b97e8f561e92058eaf6c83e791aa6253e91ffea24b6bb7140e515",
+      "source": {
+        "repository": "https://github.com/nishant-1-5/aruco_detection",
+        "file_url": "https://github.com/nishant-1-5/aruco_detection/blob/main/sample_videos/aruco3.mp4",
+        "path": "sample_videos/aruco3.mp4",
+        "sha256": "35808c66310b91b8b26fb25ce96bb9a383eea975107c7f439fcc9a7d421fbcb7",
+        "segment_s": [
+          0.0,
+          8.0
+        ],
+        "license": "BSD-2-Clause",
+        "license_url": "https://opensource.org/license/bsd-2-clause",
+        "attribution": "nishant-1-5/aruco_detection (GitHub), BSD-2-Clause"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime"
+    },
+    {
+      "clip": "6x6_nishant4_marker_cut_by_border.mp4",
+      "scenario": "gros marqueur coupe par le bord haut de l'image, rotations ; le detecteur par defaut decroche souvent",
+      "dictionary": "DICT_6X6_250",
+      "eval_ids": null,
+      "width": 848,
+      "height": 382,
+      "frames": 271,
+      "fps": 30.0,
+      "duration_s": 9.033,
+      "rotation_clockwise": 0,
+      "size_bytes": 689272,
+      "sha256": "2ba3bf25b93b9c601f99d19c0c83314994448d17183e19cf9170852359c88e2e",
+      "source": {
+        "repository": "https://github.com/nishant-1-5/aruco_detection",
+        "file_url": "https://github.com/nishant-1-5/aruco_detection/blob/main/sample_videos/aruco4.mp4",
+        "path": "sample_videos/aruco4.mp4",
+        "sha256": "d4f8f82c67aec3680647c0be3beeb7acf537b4914f701a9d21c704dc2f763e89",
+        "segment_s": [
+          3.0,
+          12.0
+        ],
+        "license": "BSD-2-Clause",
+        "license_url": "https://opensource.org/license/bsd-2-clause",
+        "attribution": "nishant-1-5/aruco_detection (GitHub), BSD-2-Clause"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime"
+    },
+    {
+      "clip": "6x6_mecaruco_pendulum_occlusion.mp4",
+      "scenario": "camera fixe, 2 marqueurs au mur (ids 6 et 8), un pendule passe devant le marqueur central (id 7) et le cache par moments",
+      "dictionary": "DICT_6X6_250",
+      "eval_ids": null,
+      "width": 1280,
+      "height": 720,
+      "frames": 211,
+      "fps": 30.0,
+      "duration_s": 7.033,
+      "rotation_clockwise": 0,
+      "size_bytes": 826881,
+      "sha256": "7381dbe3150555e95b5bee7fe531261655967437100ebbb0dc4a029407fad15c",
+      "source": {
+        "repository": "https://github.com/lcharleux/mecaruco",
+        "file_url": "https://github.com/lcharleux/mecaruco/blob/master/doc/notebooks/_data/pendul.mp4",
+        "path": "doc/notebooks/_data/pendul.mp4",
+        "sha256": "7e355f58433ffe9d0a13b6d203a4a4bd32090cd9776ba20655c2ccb5772e61eb",
+        "segment_s": [
+          0.0,
+          7.0
+        ],
+        "license": "GPL-3.0",
+        "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+        "attribution": "lcharleux/mecaruco (GitHub), GPL-3.0"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime"
+    },
+    {
+      "clip": "6x6_mecaruco_board_rot180.mp4",
+      "scenario": "planche imprimee d'environ 40 marqueurs 6x6 filmee a la main ; la source porte une rotation de 180 deg (metadonnee reelle)",
+      "dictionary": "DICT_6X6_250",
+      "eval_ids": null,
+      "width": 1920,
+      "height": 1080,
+      "frames": 181,
+      "fps": 29.672,
+      "duration_s": 6.067,
+      "rotation_clockwise": 180,
+      "size_bytes": 6469913,
+      "sha256": "4dfed79e476f0606c0c18d300116e26892b4beafdcb7cddb51ca38a66eb4116d",
+      "source": {
+        "repository": "https://github.com/lcharleux/mecaruco",
+        "file_url": "https://github.com/lcharleux/mecaruco/blob/master/doc/notebooks/data/VID_20180314_141424.mp4",
+        "path": "doc/notebooks/data/VID_20180314_141424.mp4",
+        "sha256": "4f47e0083e031c5ab24f72f37abd8c18065416819f0046aeb9a303d8a462cca0",
+        "segment_s": [
+          0.0,
+          6.0
+        ],
+        "license": "GPL-3.0",
+        "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+        "attribution": "lcharleux/mecaruco (GitHub), GPL-3.0"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime"
+    },
+    {
+      "clip": "5x5_reedajohns_wall_4markers_approach.mp4",
+      "scenario": "camera portee qui s'approche d'un tableau mural avec 4 marqueurs imprimes aux coins (loin -> pres)",
+      "dictionary": "DICT_5X5_100",
+      "eval_ids": null,
+      "width": 1920,
+      "height": 1080,
+      "frames": 240,
+      "fps": 29.97,
+      "duration_s": 8.008,
+      "rotation_clockwise": 0,
+      "size_bytes": 2776010,
+      "sha256": "af31f22834f33f9f5df9f92c1a8f63e85ac8d61ac7bbe3d92b7abaefb31735d1",
+      "source": {
+        "repository": "https://github.com/reedajohns/Video-Augmented-Reality-with-Aruco-Markers-OpenCV",
+        "file_url": "https://github.com/reedajohns/Video-Augmented-Reality-with-Aruco-Markers-OpenCV/blob/main/video/ar_test_video.MOV",
+        "path": "video/ar_test_video.MOV",
+        "sha256": "2e9ed5c47e47bee203fc7c7f26b6141a6740be573b748af22e8825910e8a6b8d",
+        "segment_s": [
+          0.0,
+          8.0
+        ],
+        "license": "GPL-3.0",
+        "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+        "attribution": "reedajohns/Video-Augmented-Reality-with-Aruco-Markers-OpenCV (GitHub), GPL-3.0"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime"
+    },
+    {
+      "clip": "5x5_arturoemx_whiteboard_angles.mp4",
+      "scenario": "marqueur imprime sur une feuille collee au tableau blanc, camera a la main, angles et reflets",
+      "dictionary": "DICT_5X5_100",
+      "eval_ids": null,
+      "width": 800,
+      "height": 600,
+      "frames": 270,
+      "fps": 30.0,
+      "duration_s": 9.0,
+      "rotation_clockwise": 0,
+      "size_bytes": 1382200,
+      "sha256": "9603540eec59e31d54b5f9b249e6a9b4e86579b21b4ff088eaca6ab508d969b8",
+      "source": {
+        "repository": "https://github.com/arturoemx/demoArucoTracking",
+        "file_url": "https://github.com/arturoemx/demoArucoTracking/blob/main/Video1.mkv",
+        "path": "Video1.mkv",
+        "sha256": "615cae92740d59f46a2bc5d0bf8aa341b3968f059e42fc3955aa370b13029d9c",
+        "segment_s": [
+          10.0,
+          19.0
+        ],
+        "license": "GPL-3.0",
+        "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+        "attribution": "arturoemx/demoArucoTracking (GitHub), GPL-3.0"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime"
+    },
+    {
+      "clip": "4x4_itassadar_table_leave_reenter.mp4",
+      "scenario": "petit marqueur (id 7) sur une table, camera qui bouge, le marqueur sort du champ et y revient ; horodatage source irregulier, remis a 30 i/s",
+      "dictionary": "DICT_4X4_50",
+      "eval_ids": null,
+      "width": 1280,
+      "height": 720,
+      "frames": 270,
+      "fps": 30.0,
+      "duration_s": 9.0,
+      "rotation_clockwise": 0,
+      "size_bytes": 1685576,
+      "sha256": "4aed4e44b780e0a529f5f514d87ce27e73f9caba6cd6e70be6d74bb3d8febae0",
+      "source": {
+        "repository": "https://github.com/iTassadar/arucomarker_test",
+        "file_url": "https://github.com/iTassadar/arucomarker_test/blob/main/srs/input.mp4",
+        "path": "srs/input.mp4",
+        "sha256": "b589b034715161163a64cba75f8f88cd3df23964b229565b4bce7a9730a9dacc",
+        "segment_s": [
+          2.6,
+          11.6
+        ],
+        "license": "Apache-2.0",
+        "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "attribution": "iTassadar/arucomarker_test (GitHub), Apache-2.0"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime, cadence fixee a 30 i/s"
+    },
+    {
+      "clip": "5x5_jshulgach_cube_handheld_occlusion.mp4",
+      "scenario": "cube de marqueurs tenu et tourne dans la main, doigts qui cachent une partie des marqueurs",
+      "dictionary": "DICT_5X5_100",
+      "eval_ids": null,
+      "width": 1280,
+      "height": 720,
+      "frames": 271,
+      "fps": 30.0,
+      "duration_s": 9.033,
+      "rotation_clockwise": 0,
+      "size_bytes": 1884068,
+      "sha256": "e91e1ee359b5740ab5732d5d8771f4a13de24c6f980cd5e0c84f172102aa9985",
+      "source": {
+        "repository": "https://github.com/Jshulgach/aruco-pose",
+        "file_url": "https://github.com/Jshulgach/aruco-pose/blob/main/assets/WIN_20250404_11_11_34_Pro.mp4",
+        "path": "assets/WIN_20250404_11_11_34_Pro.mp4",
+        "sha256": "facf62f7215e600053d7e121de6c60cc2a9815ca37053ecdd73792abecb9b4af",
+        "segment_s": [
+          0.5,
+          9.5
+        ],
+        "license": "Apache-2.0",
+        "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "attribution": "Jshulgach/aruco-pose (GitHub), Apache-2.0"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime, cadence fixee a 30 i/s"
+    },
+    {
+      "clip": "6x6_nishant3_rot90_meta.mp4",
+      "scenario": "meme extrait que 6x6_nishant3_static_then_move, avec une metadonnee de rotation de 90 deg horaire",
+      "dictionary": "DICT_6X6_250",
+      "eval_ids": null,
+      "width": 848,
+      "height": 478,
+      "frames": 241,
+      "fps": 30.0,
+      "duration_s": 8.033,
+      "rotation_clockwise": 90,
+      "size_bytes": 515456,
+      "sha256": "5367dcdefcf182616f343428a55bf942d7c9f2c1f54eedad50ae893d38c990a6",
+      "source": {
+        "repository": "https://github.com/nishant-1-5/aruco_detection",
+        "file_url": "https://github.com/nishant-1-5/aruco_detection/blob/main/sample_videos/aruco3.mp4",
+        "path": "sample_videos/aruco3.mp4",
+        "sha256": "35808c66310b91b8b26fb25ce96bb9a383eea975107c7f439fcc9a7d421fbcb7",
+        "segment_s": [
+          0.0,
+          8.0
+        ],
+        "license": "BSD-2-Clause",
+        "license_url": "https://opensource.org/license/bsd-2-clause",
+        "attribution": "nishant-1-5/aruco_detection (GitHub), BSD-2-Clause"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime, metadonnee de rotation 90 deg horaire ajoutee",
+      "path": "../render/src/androidTest/assets/footage/nishant3-rot90.mp4",
+      "path_note": "Fichier identique (meme sha256) deja versionne par la PR #4 ; non duplique dans testkit/clips."
+    },
+    {
+      "clip": "6x6_nishant3_rot180_meta.mp4",
+      "scenario": "meme extrait que 6x6_nishant3_static_then_move, avec une metadonnee de rotation de 180 deg",
+      "dictionary": "DICT_6X6_250",
+      "eval_ids": null,
+      "width": 848,
+      "height": 478,
+      "frames": 241,
+      "fps": 30.0,
+      "duration_s": 8.033,
+      "rotation_clockwise": 180,
+      "size_bytes": 515456,
+      "sha256": "0cac4189f46b06ca83944d4ee6e0241b029136e3d4cb95bbf159037bf8a66827",
+      "source": {
+        "repository": "https://github.com/nishant-1-5/aruco_detection",
+        "file_url": "https://github.com/nishant-1-5/aruco_detection/blob/main/sample_videos/aruco3.mp4",
+        "path": "sample_videos/aruco3.mp4",
+        "sha256": "35808c66310b91b8b26fb25ce96bb9a383eea975107c7f439fcc9a7d421fbcb7",
+        "segment_s": [
+          0.0,
+          8.0
+        ],
+        "license": "BSD-2-Clause",
+        "license_url": "https://opensource.org/license/bsd-2-clause",
+        "attribution": "nishant-1-5/aruco_detection (GitHub), BSD-2-Clause"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime, metadonnee de rotation 180 deg horaire ajoutee"
+    },
+    {
+      "clip": "6x6_nishant3_rot270_meta.mp4",
+      "scenario": "meme extrait que 6x6_nishant3_static_then_move, avec une metadonnee de rotation de 270 deg horaire",
+      "dictionary": "DICT_6X6_250",
+      "eval_ids": null,
+      "width": 848,
+      "height": 478,
+      "frames": 241,
+      "fps": 30.0,
+      "duration_s": 8.033,
+      "rotation_clockwise": 270,
+      "size_bytes": 515456,
+      "sha256": "98245c93e201cf42dd11deaefd18009beea2df514d508d48d61fa8bede50d4dd",
+      "source": {
+        "repository": "https://github.com/nishant-1-5/aruco_detection",
+        "file_url": "https://github.com/nishant-1-5/aruco_detection/blob/main/sample_videos/aruco3.mp4",
+        "path": "sample_videos/aruco3.mp4",
+        "sha256": "35808c66310b91b8b26fb25ce96bb9a383eea975107c7f439fcc9a7d421fbcb7",
+        "segment_s": [
+          0.0,
+          8.0
+        ],
+        "license": "BSD-2-Clause",
+        "license_url": "https://opensource.org/license/bsd-2-clause",
+        "attribution": "nishant-1-5/aruco_detection (GitHub), BSD-2-Clause"
+      },
+      "modifications": "extrait temporel, reencodage H.264 (CRF 23), audio supprime, metadonnee de rotation 270 deg horaire ajoutee"
+    }
+  ]
+}
