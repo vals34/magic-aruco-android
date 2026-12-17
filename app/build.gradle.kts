@@ -84,7 +84,7 @@ android {
             isEnable = true
             reset()
             include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-            isUniversalApk = true
+            isUniversalApk = false // 0.7 : seuls arm64-v8a et armeabi-v7a sont livrés (l APK universel de 160 Mo faisait manquer de mémoire la CI)
         }
     }
 
