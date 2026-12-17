@@ -11,7 +11,13 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.vals34.magic.data.CodeHash
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,8 +42,14 @@ fun SettingsScreen(
     /** Téléphone de show : ouvre la saisie manuelle de la prédiction (null = masqué, côté émetteur). */
     onManualTest: (() -> Unit)? = null,
     onBack: () -> Unit,
+    /** Réglages de la galerie (v0.7) : mode galerie, code, diagnostic. */
+    onSettings: ((AppSettings) -> AppSettings) -> Unit = {},
+    /** Icône « Télécommande » visible ? + action pour la masquer / l'afficher (null = masqué). */
+    remoteIconVisible: Pair<Boolean, (Boolean) -> Unit>? = null,
 ) {
     var confirm by remember { mutableStateOf(false) }
+    var newCode by remember { mutableStateOf("") }
+    var codeMessage by remember { mutableStateOf<String?>(null) }
     ScreenScaffold("Réglages", onBack = onBack) {
         InfoCard {
             Text("Rôle de ce téléphone", style = MaterialTheme.typography.titleSmall)
@@ -61,6 +73,58 @@ fun SettingsScreen(
                 label = { Text("Numéros autorisés, séparés par des virgules") }, singleLine = true,
             )
             Text("Vide = tout SMS au bon format est accepté.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (settings.role == Role.RECEIVER) {
+            InfoCard {
+                Text("Galerie (mode spectacle)", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "L'icône « Galerie » ouvre directement la galerie (la vidéo du tour en 3e position). " +
+                        "Menu opérateur depuis la galerie : appui long sur le titre « Vidéos ».",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (remoteIconVisible != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Masquer l'icône « Télécommande » sur ce téléphone", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = !remoteIconVisible.first, onCheckedChange = { hide -> remoteIconVisible.second(!hide) },
+                            modifier = Modifier.testTag("set-hide-remote"),
+                        )
+                    }
+                    Text(
+                        "Pour la retrouver : Galerie → appui long sur « Vidéos » → Réglages → décocher.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Demander un code avant la vidéo du tour", modifier = Modifier.weight(1f))
+                    Switch(checked = settings.askCode, onCheckedChange = { v -> onSettings { it.copy(askCode = v) } })
+                }
+                OutlinedTextField(
+                    value = newCode, onValueChange = { newCode = it.filter(Char::isDigit).take(8); codeMessage = null },
+                    label = { Text("Nouveau code (4 à 8 chiffres ; par défaut 1234)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth().testTag("set-code"),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        if (CodeHash.isValid(newCode)) {
+                            val h = CodeHash.of(newCode)
+                            onSettings { it.copy(codeHash = h) }
+                            newCode = ""
+                            codeMessage = "Code enregistré"
+                        } else {
+                            codeMessage = "4 à 8 chiffres"
+                        }
+                    }) { Text("Enregistrer le code") }
+                    TextButton(onClick = { onSettings { it.copy(codeHash = CodeHash.of(CodeHash.DEFAULT_CODE)) }; codeMessage = "Code remis à 1234" }) { Text("Remettre 1234") }
+                }
+                codeMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Diagnostic : dessiner les coins suivis dans la vidéo rendue", modifier = Modifier.weight(1f))
+                    Switch(checked = settings.debugCorners, onCheckedChange = { v -> onSettings { it.copy(debugCorners = v) } })
+                }
+            }
         }
         if (onManualTest != null) {
             InfoCard {

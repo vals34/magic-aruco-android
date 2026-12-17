@@ -13,7 +13,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 
 /**
- * Overlays opaques et carrés (le slot couvre le marqueur + sa marge blanche) :
+ * Overlays carrés à fond TRANSPARENT depuis la v0.7 : le shader efface le marqueur avec le papier
+ * filmé, puis « imprime » l'encre en mode produit (le blanc de la carte devient le papier réel) :
  * - texte « manuscrit » : police Caveat (Google Fonts, OFL-1.1) sur papier [TextStyle.paperArgb] ;
  * - carte : face CC0 (AustinGabriel, CC0-1.0) centrée sur le même papier.
  */
@@ -23,7 +24,7 @@ class AndroidOverlayFactory(private val context: Context, private val size: Int 
     override fun text(text: String, style: TextStyle): Bitmap {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        canvas.drawColor(style.paperArgb)
+        if ((style.paperArgb ushr 24) != 0) canvas.drawColor(style.paperArgb)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = style.inkArgb
             typeface = if (style.handwriting) handwriting else Typeface.DEFAULT
@@ -62,7 +63,8 @@ class AndroidOverlayFactory(private val context: Context, private val size: Int 
             ?: throw IllegalStateException("impossible de lire $path")
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        canvas.drawColor(TextStyle().paperArgb)
+        val paper = TextStyle().paperArgb
+        if ((paper ushr 24) != 0) canvas.drawColor(paper)
         val h = size * 0.96f
         val w = h * face.width / face.height
         val dst = RectF((size - w) / 2f, (size - h) / 2f, (size + w) / 2f, (size + h) / 2f)

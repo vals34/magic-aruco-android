@@ -62,17 +62,18 @@ class RenderService : LifecycleService() {
     private fun notification(percent: Int): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Préparation de la vidéo", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Médiathèque", NotificationManager.IMPORTANCE_LOW))
         }
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            this, 0, Intent(this, com.vals34.magic.ui.GalleryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        // Texte volontairement neutre : la notification peut être vue par le public.
+        // Texte volontairement neutre (comme une galerie qui indexe ses vidéos) et barre indéterminée :
+        // la notification peut être vue par le public, aucun pourcentage (v0.7).
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Préparation…")
-            .setProgress(100, percent, percent == 0)
+            .setContentTitle("Analyse de la médiathèque…")
+            .setProgress(0, 0, true)
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(open)

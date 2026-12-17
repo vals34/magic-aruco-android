@@ -16,13 +16,15 @@ object TestOverlays {
     private const val SIZE = 512
     private val assets get() = File(Footage.repoDir(), "render/src/main/assets")
 
-    fun text(text: String): ArgbImage {
+    fun text(text: String, paper: Boolean = true): ArgbImage {
         val img = BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        g.color = Color(0xF5, 0xF5, 0xF0)
-        g.fillRect(0, 0, SIZE, SIZE)
+        if (paper) {
+            g.color = Color(0xF5, 0xF5, 0xF0)
+            g.fillRect(0, 0, SIZE, SIZE)
+        }
         val base = Font.createFont(Font.TRUETYPE_FONT, File(assets, "fonts/Caveat.ttf"))
         val lines = text.split(' ')
         var size = 160f
@@ -45,7 +47,7 @@ object TestOverlays {
         return toArgb(img)
     }
 
-    fun card(code: String): ArgbImage {
+    fun card(code: String, paper: Boolean = true): ArgbImage {
         // ImageIO ne lit pas le WebP : ffmpeg (déjà requis par les tests) le convertit en PNG.
         val src = File(assets, "cards/$code.webp")
         val png = File.createTempFile("card-$code", ".png")
@@ -55,8 +57,10 @@ object TestOverlays {
         val img = BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-        g.color = Color(0xF5, 0xF5, 0xF0)
-        g.fillRect(0, 0, SIZE, SIZE)
+        if (paper) {
+            g.color = Color(0xF5, 0xF5, 0xF0)
+            g.fillRect(0, 0, SIZE, SIZE)
+        }
         val h = (SIZE * 0.96).toInt()
         val w = h * card.width / card.height
         g.drawImage(card, (SIZE - w) / 2, (SIZE - h) / 2, w, h, null)

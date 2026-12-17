@@ -10,19 +10,49 @@ import com.vals34.magic.vision.TrackData
 import kotlin.math.hypot
 
 /**
- * Calcul pur (testé en JVM) des uniformes du shader pour une frame : pour chaque slot, la
- * matrice 3x3 (colonne par colonne, format GLSL) qui envoie la coordonnée de texture de la
- * frame (s,t ; t vers le haut) sur la coordonnée de l'overlay (u,v ; v vers le bas, comme le
- * Bitmap), plus opacité, gain de luminosité et vecteur de flou de bougé (en u,v).
+ * Calcul pur (testé en JVM) des uniformes du shader pour une frame. Pour chaque couche
+ * (un marqueur : prédiction + effacement, ou effacement seul) :
+ * - [Slot.toPlane] : coordonnée de texture de la frame (s,t ; t vers le haut) → plan du marqueur
+ *   (marqueur = carré unité, v vers le bas, ordre ArUco TL,TR,BR,BL) — homographie inverse par pixel ;
+ * - [Slot.toTex] : plan du marqueur → texture (échantillonnage du papier autour du marqueur) ;
+ * - [Slot.rect] : rectangle de la prédiction dans le plan (gauche, haut, largeur, hauteur) ;
+ * - [Slot.params] : opacité, encre présente (1/0), flou de bougé (dans le plan du marqueur).
+ * Matrices en colonne-major (format GLSL).
  */
 object SlotUniforms {
     const val MAX_SLOTS: Int = 4
 
     /** Fraction de l'intervalle entre deux images pendant laquelle l'obturateur est ouvert (flou). */
     const val SHUTTER: Float = 0.5f
-    const val MAX_BLUR_UV: Float = 0.15f
+    /** Flou de bougé max, en côtés de marqueur. */
+    const val MAX_BLUR: Float = 0.25f
 
-    class Slot(val matrix: FloatArray, val opacity: Float, val gain: Float, val blurU: Float, val blurV: Float)
+    /** Une couche = un marqueur. [inkIndex] = indice de l'overlay (prédiction), -1 = effacement seul. */
+    data class Layer(val placement: SlotPlacement, val inkIndex: Int) {
+        val markerId: Int get() = placement.markerId
+    }
+
+    class Slot(val toPlane: FloatArray, val toTex: FloatArray, val rect: FloatArray, val params: FloatArray) {
+        val opacity: Float get() = params[0]
+    }
+
+    /**
+     * Couches à dessiner : une par marqueur. Les prédictions d'abord (si deux prédictions visent le
+     * même marqueur, seule la première est gardée — l'app empêche ce cas en amont), puis, si
+     * [eraseUnassigned], tous les autres marqueurs présents dans [track] sont effacés (papier seul).
+     */
+    fun plan(track: TrackData, overlays: List<SlotPlacement>, eraseUnassigned: Boolean = true): List<Layer> {
+        val out = ArrayList<Layer>()
+        val used = HashSet<Int>()
+        overlays.forEachIndexed { i, p -> if (used.add(p.markerId) && out.size < MAX_SLOTS) out += Layer(p, i) }
+        if (eraseUnassigned) {
+            for (id in track.markerIds().sorted()) {
+                if (out.size >= MAX_SLOTS) break
+                if (used.add(id)) out += Layer(SlotPlacement(id), -1)
+            }
+        }
+        return out
+    }
 
     /**
      * Matrice (row-major) coordonnée de texture → pixel de [track] (orientation d'affichage).
@@ -40,14 +70,9 @@ object SlotUniforms {
             // x = s * W ; y = (1 - t) * H
             return floatArrayOf(w, 0f, 0f, 0f, -h, h, 0f, 0f, 1f)
         }
-        // Texture = image encodée (largeur encodée = H, hauteur encodée = W), t vers le haut.
-        // ex = s * H ; ey = (1 - t) * W
         return if (track.rotationDegrees == 90) {
-            // affichage = encodée tournée de 90° horaire : x = W - ey, y = ex
-            // x = W - (1 - t) W = t W ; y = s H
             floatArrayOf(0f, w, 0f, h, 0f, 0f, 0f, 0f, 1f)
         } else {
-            // 270° : x = ey, y = H - ex → x = (1 - t) W ; y = H - s H
             floatArrayOf(0f, -w, w, -h, 0f, h, 0f, 0f, 1f)
         }
     }
@@ -56,35 +81,37 @@ object SlotUniforms {
         track: TrackData,
         frame: FrameTrack?,
         next: FrameTrack?,
-        placements: List<SlotPlacement>,
+        layers: List<Layer>,
         texWidth: Int,
         texHeight: Int,
     ): List<Slot?> {
-        require(placements.size <= MAX_SLOTS) { "au plus $MAX_SLOTS slots" }
-        if (frame == null) return placements.map { null }
+        require(layers.size <= MAX_SLOTS) { "au plus $MAX_SLOTS couches" }
+        if (frame == null) return layers.map { null }
         val t2p = texToTrack(track, texWidth, texHeight)
-        return placements.map { placement ->
-            val m = frame.marker(placement.markerId)
+        val p2t = Homography.invert(t2p)
+        return layers.map { layer ->
+            val m = frame.marker(layer.markerId)
             if (m == null || m.opacity <= 0f) return@map null
-            val img2ov = runCatching { SlotGeometry.imageToOverlay(m.corners, placement) }.getOrNull() ?: return@map null
-            val rowMajor = Homography.multiply(img2ov, t2p)
+            val planeToImg = runCatching { Homography.fromQuads(Quad.UNIT, m.corners) }.getOrNull() ?: return@map null
+            val imgToPlane = runCatching { Homography.invert(planeToImg) }.getOrNull() ?: return@map null
+            val toPlane = Homography.multiply(imgToPlane, t2p)
+            val toTex = Homography.multiply(p2t, planeToImg)
+            val r = SlotGeometry.slotRectInMarkerPlane(layer.placement)
+            val rect = floatArrayOf(r.tl.x, r.tl.y, r.tr.x - r.tl.x, r.bl.y - r.tl.y)
             var bu = 0f
             var bv = 0f
-            val n = next?.marker(placement.markerId)
+            val n = next?.marker(layer.markerId)
             if (n != null && n.opacity > 0f) {
-                runCatching {
-                    val c = SlotGeometry.overlayQuad(n.corners, placement).center()
-                    val uv = Homography.apply(img2ov, c)
-                    bu = (uv.x - 0.5f) * SHUTTER
-                    bv = (uv.y - 0.5f) * SHUTTER
-                    val len = hypot(bu, bv)
-                    if (len > MAX_BLUR_UV) {
-                        bu *= MAX_BLUR_UV / len
-                        bv *= MAX_BLUR_UV / len
-                    }
+                val c = Homography.apply(imgToPlane, n.corners.center())
+                bu = (c.x - 0.5f) * SHUTTER
+                bv = (c.y - 0.5f) * SHUTTER
+                val len = hypot(bu, bv)
+                if (len > MAX_BLUR) {
+                    bu *= MAX_BLUR / len
+                    bv *= MAX_BLUR / len
                 }
             }
-            Slot(toColumnMajor(rowMajor), m.opacity, m.lumaGain, bu, bv)
+            Slot(toColumnMajor(toPlane), toColumnMajor(toTex), rect, floatArrayOf(m.opacity, if (layer.inkIndex >= 0) 1f else 0f, bu, bv))
         }
     }
 

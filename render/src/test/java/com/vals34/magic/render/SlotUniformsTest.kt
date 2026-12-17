@@ -6,7 +6,6 @@ import com.vals34.magic.vision.MarkerSample
 import com.vals34.magic.vision.Pt
 import com.vals34.magic.vision.Quad
 import com.vals34.magic.vision.SampleSource
-import com.vals34.magic.vision.SlotGeometry
 import com.vals34.magic.vision.SlotPlacement
 import com.vals34.magic.vision.TrackCodec
 import com.vals34.magic.vision.TrackData
@@ -19,22 +18,28 @@ import java.io.File
 class SlotUniformsTest {
     // Quad en perspective quelconque (valeurs choisies à la main).
     private val marker = Quad(Pt(371.2f, 141.5f), Pt(459.8f, 147.1f), Pt(452.6f, 233.9f), Pt(364.0f, 227.3f))
+    private val marker2 = Quad(Pt(120f, 150f), Pt(210f, 152f), Pt(208f, 240f), Pt(118f, 238f))
 
     private fun trackOf(w: Int, h: Int, rot: Int, q: Quad) =
         TrackData(w, h, rot, listOf(FrameTrack(0, listOf(MarkerSample(0, q, SampleSource.DETECTED)))))
 
-    /** Le shader doit tomber exactement sur les mêmes u,v que le compositeur CPU de référence. */
+    /** Le shader doit tomber exactement sur le plan du marqueur du compositeur CPU, dans les deux sens. */
     private fun assertMatchesCpu(track: TrackData, texW: Int, texH: Int, pixelToTex: (Pt) -> Pt) {
-        val p = SlotPlacement(0)
-        val slot = SlotUniforms.compute(track, track.frames[0], null, listOf(p), texW, texH)[0]!!
-        val ref = SlotGeometry.imageToOverlay(track.frames[0].markers[0].corners, p)
-        val q = SlotGeometry.overlayQuad(track.frames[0].markers[0].corners, p)
-        for (pt in q.points() + track.frames[0].markers[0].corners.points()) {
-            val expect = Homography.apply(ref, pt)
+        val layers = SlotUniforms.plan(track, listOf(SlotPlacement(0)))
+        val slot = SlotUniforms.compute(track, track.frames[0], null, layers, texW, texH)[0]!!
+        val corners = track.frames[0].markers[0].corners
+        val planeToImg = Homography.fromQuads(Quad.UNIT, corners)
+        val imgToPlane = Homography.invert(planeToImg)
+        val probes = Quad.rect(-0.3f, -0.3f, 1.3f, 1.3f).points().map { Homography.apply(planeToImg, it) } + corners.points()
+        for (pt in probes) {
+            val expect = Homography.apply(imgToPlane, pt)
             val tex = pixelToTex(pt)
-            val got = SlotUniforms.applyColumnMajor(slot.matrix, tex.x, tex.y)
+            val got = SlotUniforms.applyColumnMajor(slot.toPlane, tex.x, tex.y)
             assertEquals(expect.x, got.x, 1e-3f)
             assertEquals(expect.y, got.y, 1e-3f)
+            val back = SlotUniforms.applyColumnMajor(slot.toTex, expect.x, expect.y)
+            assertEquals(tex.x, back.x, 1e-4f)
+            assertEquals(tex.y, back.y, 1e-4f)
         }
     }
 
@@ -46,20 +51,51 @@ class SlotUniformsTest {
 
     @Test
     fun rotatedTexturesMatchCpuReference() {
-        // Piste en portrait 382x848 (affichage) ; texture = image encodée paysage 848x382.
         val q = Quad(Pt(100f, 300f), Pt(200f, 310f), Pt(195f, 400f), Pt(95f, 395f))
         val t90 = trackOf(382, 848, 90, q)
-        // 90° : x = t W ; y = s H  →  s = y / H, t = x / W
         assertMatchesCpu(t90, 848, 382) { Pt(it.y / 848f, it.x / 382f) }
         val t270 = trackOf(382, 848, 270, q)
-        // 270° : x = (1 - t) W ; y = H - s H  →  s = 1 - y / H, t = 1 - x / W
         assertMatchesCpu(t270, 848, 382) { Pt(1f - it.y / 848f, 1f - it.x / 382f) }
     }
 
     @Test
     fun missingMarkerGivesNoSlot() {
         val t = trackOf(848, 382, 0, marker)
-        assertNull(SlotUniforms.compute(t, t.frames[0], null, listOf(SlotPlacement(3)), 848, 382)[0])
+        assertNull(SlotUniforms.compute(t, t.frames[0], null, SlotUniforms.plan(t, listOf(SlotPlacement(3)), eraseUnassigned = false), 848, 382)[0])
+    }
+
+    /**
+     * Régression (test réel du 17/12, photo 2) : deux prédictions sur deux marqueurs doivent aller
+     * chacune sur SON marqueur ; un marqueur sans prédiction est effacé, jamais ignoré.
+     */
+    @Test
+    fun twoPredictionsLandOnTheirOwnMarkers() {
+        val frame = FrameTrack(0, listOf(
+            MarkerSample(2, marker2, SampleSource.DETECTED),
+            MarkerSample(3, marker, SampleSource.DETECTED),
+            MarkerSample(0, Quad.rect(600f, 40f, 680f, 120f), SampleSource.DETECTED),
+        ))
+        val track = TrackData(848, 382, 0, listOf(frame))
+        val layers = SlotUniforms.plan(track, listOf(SlotPlacement(2), SlotPlacement(3)))
+        assertEquals(listOf(2, 3, 0), layers.map { it.markerId })
+        assertEquals(listOf(0, 1, -1), layers.map { it.inkIndex })
+        val slots = SlotUniforms.compute(track, frame, null, layers, 848, 382)
+        for ((i, q) in listOf(marker2, marker).withIndex()) {
+            val c = Homography.apply(Homography.fromQuads(Quad.UNIT, q), Pt(0.5f, 0.5f))
+            val p = SlotUniforms.applyColumnMajor(slots[i]!!.toPlane, c.x / 848f, 1f - c.y / 382f)
+            assertEquals(0.5f, p.x, 1e-3f)
+            assertEquals(0.5f, p.y, 1e-3f)
+            assertEquals(1f, slots[i]!!.params[1])
+        }
+        assertEquals(0f, slots[2]!!.params[1]) // id 0 : effacé, sans encre
+    }
+
+    @Test
+    fun duplicateMarkerKeepsFirstPredictionOnly() {
+        val t = trackOf(848, 382, 0, marker)
+        val layers = SlotUniforms.plan(t, listOf(SlotPlacement(0), SlotPlacement(0, scale = 2f)))
+        assertEquals(1, layers.size)
+        assertEquals(0, layers[0].inkIndex)
     }
 
     @Test

@@ -152,6 +152,44 @@ class ShowEngineTest {
         assertNull(store.resultFor(null))
     }
 
+    /**
+     * Régression du test réel du 17/12 (photo 2) : deux prédictions (4♠ et « 1994 ») dessinées sur
+     * le même marqueur. Chaque prédiction doit partir sur son propre marqueur, même si deux
+     * emplacements ont été réglés sur le même identifiant.
+     */
+    @Test
+    fun twoPredictionsGoToTwoDifferentMarkers() = runTest(UnconfinedTestDispatcher()) {
+        val q = com.vals34.magic.vision.Quad.rect(10f, 10f, 60f, 60f)
+        val frame = FrameTrack(0, listOf(2, 3).map { com.vals34.magic.vision.MarkerSample(it, q, com.vals34.magic.vision.SampleSource.DETECTED) })
+        store.saveAnalysis(TrackData(1920, 1080, 0, listOf(frame)), QualitySummary(emptyList(), emptyList()))
+        val p = Prediction("p2", listOf(SlotContent(2, ContentType.CARD, "4S"), SlotContent(3, ContentType.NUMBER, "1994")))
+        // Réglage par défaut (emplacement n ↔ marqueur n).
+        store.saveSlots(SlotConfig.defaults().map { it.copy(enabled = true) })
+        engine().submit(p)
+        assertEquals(listOf(2, 3), renderer.requests.last().overlays.map { it.placement.markerId })
+        assertTrue(renderer.requests.last().eraseUnassigned)
+        // Mauvais réglage : les emplacements 3 et 4 tous deux sur le marqueur 3.
+        store.saveSlots(SlotConfig.defaults().map { it.copy(enabled = true, markerId = if (it.slot >= 2) 3 else it.markerId) })
+        engine().submit(p.copy(id = "p3"))
+        val ids = renderer.requests.last().overlays.map { it.placement.markerId }
+        assertEquals(2, ids.toSet().size)
+        assertEquals(setOf(2, 3), ids.toSet())
+    }
+
+    @Test
+    fun assignMarkersNeverDuplicates() {
+        val slots = (0..3).map { SlotConfig(it, markerId = 1) }
+        val ids = ShowEngine.assignMarkers(slots, setOf(0, 1, 2, 3))
+        assertEquals(4, ids.toSet().size)
+    }
+
+    @Test
+    fun slotEditorSwapsMarkersInsteadOfDuplicating() {
+        val slots = SlotConfig.defaults().map { it.copy(enabled = true) }
+        val next = com.vals34.magic.ui.receiver.SetupViewModel.withUniqueMarker(slots, slots[2].copy(markerId = 3))
+        assertEquals(listOf(0, 1, 3, 2), next.map { it.markerId })
+    }
+
     @Test
     fun resolveSlotsUsesSentValueElseDefaultAndSkipsEmpty() {
         val slots = listOf(

@@ -65,6 +65,19 @@ class RenderInstrumentedTest {
     @Test
     fun rotatedVideoKeepsOverlayOnMarker() = runCase("nishant3-rot90.mp4")
 
+    /** v0.7 : un marqueur sans prédiction est effacé (papier imité), il ne doit plus être détectable. */
+    @Test
+    fun unassignedMarkerIsErased() {
+        val src = footage("nishant-aruco2.mp4")
+        val report = analyze(src)
+        val out = File(context.cacheDir, "efface-test.mp4")
+        val last = runBlocking { withTimeout(600_000) { Media3PredictionRenderer(context).render(RenderRequest(Uri.fromFile(src), report.track, emptyList(), out)).last() } }
+        if (last is RenderProgress.Failed) throw AssertionError("rendu en échec", last.error)
+        val residual = analyze(out).perMarker[0]?.detectedRatio ?: 0f
+        Log.i(TAG, "effacement seul : résidu marqueur 0 = " + residual)
+        assertTrue("marqueur non effacé sur " + (residual * 100) + " % des images", residual < 0.03f)
+    }
+
     private fun runCase(name: String) {
         val src = footage(name)
         val report = analyze(src)
@@ -91,7 +104,7 @@ class RenderInstrumentedTest {
         // L'émulateur CI encode en logiciel (~1,8x le temps réel mesuré) : on mesure le surcoût de l'overlay.
         val baseOut = File(context.cacheDir, "base-test.mp4")
         val b0 = System.nanoTime()
-        val baseLast = runBlocking { withTimeout(600_000) { Media3PredictionRenderer(context).render(RenderRequest(Uri.fromFile(src), report.track, emptyList(), baseOut)).last() } }
+        val baseLast = runBlocking { withTimeout(600_000) { Media3PredictionRenderer(context).render(RenderRequest(Uri.fromFile(src), report.track, emptyList(), baseOut, eraseUnassigned = false)).last() } }
         assertTrue(baseLast is RenderProgress.Done)
         val baseMs = (System.nanoTime() - b0) / 1_000_000
         val durationMs = (report.track.frames.last().ptsUs - report.track.frames.first().ptsUs) / 1000

@@ -77,7 +77,7 @@ fun receiverLine(ui: EmitterUi): Pair<androidx.compose.ui.graphics.Color, String
     ui.delivery == Delivery.SENDING -> Warn to "Envoi…"
     ui.delivery == Delivery.FAILED -> Bad to "Échec de l'envoi : ${ui.deliveryError ?: ""}"
     else -> when (val r = ui.receiver) {
-        is ReceiverStatus.Rendering -> Warn to "Reçu · préparation ${(r.fraction * 100).toInt()} %"
+        is ReceiverStatus.Rendering -> Warn to "Reçu · préparation…"
         ReceiverStatus.Ready -> Ok to "Prêt : la vidéo peut être lancée"
         ReceiverStatus.Playing -> Ok to "En lecture"
         is ReceiverStatus.Error -> Bad to "Erreur du récepteur : ${r.message}"

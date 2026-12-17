@@ -105,9 +105,26 @@ class SetupViewModel(
     }
 
     fun updateSlot(cfg: SlotConfig) {
-        val next = _ui.value.slots.map { if (it.slot == cfg.slot) cfg else it }
+        val next = withUniqueMarker(_ui.value.slots, cfg)
         store.saveSlots(next)
         _ui.update { it.copy(slots = next) }
+    }
+
+    companion object {
+        /**
+         * Remplace [cfg] dans [slots] ; si son marqueur est déjà pris par un autre emplacement, les deux
+         * échangent leurs marqueurs (jamais deux prédictions sur le même marqueur).
+         */
+        fun withUniqueMarker(slots: List<SlotConfig>, cfg: SlotConfig): List<SlotConfig> {
+            val old = slots.firstOrNull { it.slot == cfg.slot }
+            return slots.map {
+                when {
+                    it.slot == cfg.slot -> cfg
+                    old != null && it.markerId == cfg.markerId && old.markerId != cfg.markerId -> it.copy(markerId = old.markerId)
+                    else -> it
+                }
+            }
+        }
     }
 
     fun consumeMessage() = _ui.update { it.copy(message = null) }

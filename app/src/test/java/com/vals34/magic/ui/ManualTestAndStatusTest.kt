@@ -110,7 +110,7 @@ class ManualTestAndStatusTest {
     @Test
     fun showStatusTellsPerformerTheAppIsAlive() {
         assertEquals("• En attente · émetteur connecté", showStatusLabel(ShowState.Waiting, connected = true))
-        assertEquals("• Préparation 63 %", showStatusLabel(ShowState.Rendering("p", 0.63f), connected = true))
+        assertEquals("• Préparation…", showStatusLabel(ShowState.Rendering("p", 0.63f), connected = true))
         compose.setContent {
             MagicTheme {
                 ShowScreen(ShowUi(link = LinkState.Connected("émetteur"), show = ShowState.Waiting), { null }, {}, {}, {}, {}) {}

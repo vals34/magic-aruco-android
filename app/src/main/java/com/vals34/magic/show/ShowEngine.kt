@@ -110,6 +110,9 @@ class ShowEngine(
         }
     }
 
+    /** Diagnostic : dessine les coins suivis dans la vidéo rendue (réglage « Diagnostic »). */
+    var debugCorners: () -> Boolean = { false }
+
     var lastRenderMs: Long? = null
         private set
 
@@ -133,11 +136,16 @@ class ShowEngine(
     internal fun buildRequest(prediction: Prediction): RenderRequest {
         require(store.hasBaseVideo()) { "Pas de vidéo de base" }
         val track: TrackData = store.loadTrack() ?: error("Vidéo non analysée")
-        val specs = resolveSlots(store.loadSlots(), prediction).map { (cfg, type, value) ->
-            SlotOverlaySpec(cfg.placement(), bitmapFor(type, value))
+        val resolved = resolveSlots(store.loadSlots(), prediction)
+        val ids = assignMarkers(resolved.map { it.first }, track.markerIds())
+        val specs = resolved.mapIndexed { i, (cfg, type, value) ->
+            SlotOverlaySpec(cfg.placement().copy(markerId = ids[i]), bitmapFor(type, value))
         }
         require(specs.isNotEmpty()) { "Aucun slot à remplir" }
-        return RenderRequest(Uri.fromFile(store.baseVideo), track, specs, File(store.dir, "result.part.mp4"))
+        return RenderRequest(
+            Uri.fromFile(store.baseVideo), track, specs, File(store.dir, "result.part.mp4"),
+            eraseUnassigned = true, debug = debugCorners(),
+        )
     }
 
     private fun bitmapFor(type: ContentType, value: String): Bitmap = when (type) {
@@ -146,6 +154,25 @@ class ShowEngine(
     }
 
     companion object {
+        /**
+         * Un marqueur par emplacement (régression du test réel du 17/12 : deux prédictions dessinées
+         * sur le même marqueur). Si deux emplacements visent le même identifiant, le second prend
+         * son identifiant par défaut (n° d'emplacement) s'il est libre et vu à l'analyse, sinon le
+         * premier identifiant vu et libre.
+         */
+        fun assignMarkers(slots: List<SlotConfig>, seen: Set<Int>): List<Int> {
+            val used = HashSet<Int>()
+            return slots.map { cfg ->
+                val id = when {
+                    cfg.markerId !in used -> cfg.markerId
+                    cfg.slot !in used && cfg.slot in seen -> cfg.slot
+                    else -> seen.sorted().firstOrNull { it !in used } ?: cfg.markerId
+                }
+                used += id
+                id
+            }
+        }
+
         /** Contenu final de chaque slot actif : valeur envoyée par l'émetteur, sinon valeur par défaut. */
         fun resolveSlots(slots: List<SlotConfig>, prediction: Prediction): List<Triple<SlotConfig, ContentType, String>> =
             slots.filter { it.enabled }.mapNotNull { cfg ->
