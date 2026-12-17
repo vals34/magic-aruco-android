@@ -87,8 +87,16 @@ class RenderInstrumentedTest {
         Log.i(TAG, "rendu ${renderMs} ms pour ${report.track.frames.size} images ; résidu marqueur 0 = $residual ; sortie ${out.length()} octets")
         // Seules les images de fondu (marqueur perdu dans la source) peuvent encore le montrer.
         assertTrue("$name : marqueur encore visible sur ${residual * 100} % des images", residual < 0.03f)
+        // Référence : même pipeline Transformer + même effet GL, sans aucun slot (copie seule).
+        // L'émulateur CI encode en logiciel (~1,8x le temps réel mesuré) : on mesure le surcoût de l'overlay.
+        val baseOut = File(context.cacheDir, "base-test.mp4")
+        val b0 = System.nanoTime()
+        val baseLast = runBlocking { withTimeout(600_000) { Media3PredictionRenderer(context).render(RenderRequest(Uri.fromFile(src), report.track, emptyList(), baseOut)).last() } }
+        assertTrue(baseLast is RenderProgress.Done)
+        val baseMs = (System.nanoTime() - b0) / 1_000_000
         val durationMs = (report.track.frames.last().ptsUs - report.track.frames.first().ptsUs) / 1000
-        assertTrue("$name : rendu ${renderMs} ms > 1,5 x $durationMs ms", renderMs < durationMs * 3 / 2)
+        Log.i(TAG, "$name : vidéo $durationMs ms, rendu overlay $renderMs ms, rendu sans slot $baseMs ms")
+        assertTrue("$name : overlay $renderMs ms vs copie $baseMs ms (vidéo $durationMs ms)", renderMs < baseMs * 3 / 2 + 1500)
         assertEquals(trackCount(src, "video/"), trackCount(out, "video/"))
         assertEquals(trackCount(src, "audio/"), trackCount(out, "audio/"))
         assertEquals("taille de sortie", report.track.width to report.track.height, after.track.width to after.track.height)
