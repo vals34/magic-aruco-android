@@ -54,6 +54,7 @@ import com.vals34.magic.ui.receiver.AnalysisScreen
 import com.vals34.magic.ui.receiver.ReceiverHomeScreen
 import com.vals34.magic.ui.receiver.RecordRoute
 import com.vals34.magic.ui.receiver.ResultPlayer
+import com.vals34.magic.ui.receiver.ManualTestScreen
 import com.vals34.magic.ui.receiver.SetupViewModel
 import com.vals34.magic.ui.receiver.SheetScreen
 import com.vals34.magic.ui.receiver.ShowScreen
@@ -82,6 +83,7 @@ object Routes {
     const val SLOTS = "slots"
     const val SHOW = "show"
     const val SETTINGS = "settings"
+    const val MANUAL = "manual"
     const val EMITTER = "emitter"
 
     fun home(role: Role?) = when (role) { null -> ROLE; Role.RECEIVER -> RECEIVER; Role.EMITTER -> EMITTER }
@@ -133,7 +135,7 @@ fun MagicApp(deps: MagicDeps) {
                 SlotsScreen(ui.slots, (ui.analysis as? com.vals34.magic.ui.receiver.AnalysisUi.Done)?.summary, bitsOrNull(deps), faces,
                     vm::updateSlot) { nav.popBackStack() }
             }
-            composable(Routes.SHOW) { ShowRoute(deps) { nav.popBackStack() } }
+            composable(Routes.SHOW) { ShowRoute(deps, onManualTest = { nav.navigate(Routes.MANUAL) }) { nav.popBackStack() } }
             composable(Routes.SETTINGS) {
                 val ctx = LocalContext.current
                 val setup = setupVm(deps)
@@ -144,6 +146,16 @@ fun MagicApp(deps: MagicDeps) {
                     onAllowlist = { v -> deps.settings.update { it.copy(smsAllowlist = v) } },
                     onBattery = { OemBackgroundHelper.openBatterySettings(ctx) },
                     onResetProject = { deps.engine.reset(); deps.store.resetAll(); setup.refresh() },
+                    onManualTest = if (settings.role == com.vals34.magic.data.Role.RECEIVER) ({ nav.navigate(Routes.MANUAL) }) else null,
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable(Routes.MANUAL) {
+                ManualTestScreen(
+                    onApply = { p ->
+                        deps.engine.submit(p)
+                        nav.navigate(Routes.SHOW) { popUpTo(Routes.RECEIVER) }
+                    },
                     onBack = { nav.popBackStack() },
                 )
             }
@@ -223,7 +235,7 @@ private fun sharePdf(ctx: Context, pdf: MarkerSheetPdf): String? = runCatching {
 }.getOrElse { "PDF impossible : ${it.message ?: "module :vision pas encore intégré"}" }
 
 @Composable
-private fun ShowRoute(deps: MagicDeps, onExit: () -> Unit) {
+private fun ShowRoute(deps: MagicDeps, onManualTest: () -> Unit, onExit: () -> Unit) {
     val vm: ShowViewModel = viewModel(factory = viewModelFactory { initializer { ShowViewModel(deps) } })
     val ui by vm.ui.collectAsStateWithLifecycle()
     val view = LocalView.current
@@ -244,6 +256,7 @@ private fun ShowRoute(deps: MagicDeps, onExit: () -> Unit) {
         ui,
         qr = { pairing -> runCatching { BarcodeEncoder().encodeBitmap(pairing.toQrPayload(), BarcodeFormat.QR_CODE, 512, 512) }.getOrNull() },
         onReset = vm::reset, onRetry = vm::retry, onExit = onExit,
+        onManualTest = onManualTest,
         player = { file -> ResultPlayer(file, onLongPress = vm::reset, onPlay = vm::onPlaying) },
     )
 }

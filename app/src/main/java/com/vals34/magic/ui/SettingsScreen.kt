@@ -33,6 +33,8 @@ fun SettingsScreen(
     onAllowlist: (String) -> Unit,
     onBattery: () -> Unit,
     onResetProject: () -> Unit,
+    /** Téléphone de show : ouvre la saisie manuelle de la prédiction (null = masqué, côté émetteur). */
+    onManualTest: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
@@ -59,6 +61,16 @@ fun SettingsScreen(
                 label = { Text("Numéros autorisés, séparés par des virgules") }, singleLine = true,
             )
             Text("Vide = tout SMS au bon format est accepté.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (onManualTest != null) {
+            InfoCard {
+                Text("Test", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Saisissez vous-même la prédiction (emplacement, carte, texte ou nombre) pour tester le spectacle sans l'émetteur.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedButton(onClick = onManualTest, modifier = Modifier.fillMaxWidth()) { Text("Test sans émetteur") }
+            }
         }
         InfoCard {
             Text("Arrière-plan", style = MaterialTheme.typography.titleSmall)
