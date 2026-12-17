@@ -20,7 +20,15 @@ dependencies {
 }
 
 tasks.test {
-    // Vidéos réelles de test : téléchargées par tools/fetch_test_footage.sh dans testdata/footage
+    maxHeapSize = "2g"
+    // Vraies vidéos de test (jamais générées) : testdata/footage, ou le kit de test de la box.
+    // Absentes (CI) → les tests sur vidéo sont ignorés (Assume), les autres tournent.
     systemProperty("magic.footage.dir", rootProject.file("testdata/footage").absolutePath)
-    systemProperty("magic.results.dir", rootProject.file("build/test-results-media").absolutePath)
+    systemProperty("magic.results.dir", System.getenv("MAGIC_RESULTS_DIR") ?: rootProject.file("build/test-results-media").absolutePath)
+    systemProperty("magic.repo.dir", rootProject.projectDir.absolutePath)
+    inputs.dir(rootProject.file("render/src/main/assets"))
+    testLogging {
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }

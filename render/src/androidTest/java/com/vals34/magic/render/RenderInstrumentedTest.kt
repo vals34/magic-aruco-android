@@ -1,0 +1,100 @@
+package com.vals34.magic.render
+
+import android.content.Context
+import android.graphics.Color
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.vals34.magic.vision.AnalysisReport
+import com.vals34.magic.vision.OpenCvArucoDetector
+import com.vals34.magic.vision.SlotPlacement
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * Bout en bout sur l'émulateur avec une VRAIE vidéo ArUco (nishant-1-5/aruco_detection,
+ * aruco2.mp4, BSD-2-Clause, marqueur 6x6 id 0) : analyse MediaCodec → rendu Media3 + effet GL
+ * → ré-analyse de la sortie : le marqueur ne doit plus être détecté.
+ */
+@OptIn(UnstableApi::class)
+@RunWith(AndroidJUnit4::class)
+class RenderInstrumentedTest {
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val testContext: Context = InstrumentationRegistry.getInstrumentation().context
+
+    private fun footage(): File {
+        val f = File(context.cacheDir, "nishant-aruco2.mp4")
+        testContext.assets.open("footage/nishant-aruco2.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
+        return f
+    }
+
+    private fun analyze(f: File): AnalysisReport = runBlocking {
+        val last = withTimeout(300_000) {
+            AndroidBaseVideoAnalyzer(context, { OpenCvArucoDetector() }).analyze(Uri.fromFile(f)).last()
+        }
+        if (last is AnalysisProgress.Failed) throw AssertionError("analyse en échec", last.error)
+        (last as AnalysisProgress.Done).report
+    }
+
+    @Test
+    fun overlayFactoryMakesOpaqueSquares() {
+        val f = AndroidOverlayFactory(context)
+        for (b in listOf(f.text("Dame de cœur"), f.card("QH"), f.card("10s"))) {
+            assertEquals(b.width, b.height)
+            for ((x, y) in listOf(0 to 0, b.width - 1 to 0, 0 to b.height - 1, b.width / 2 to b.height / 2)) {
+                assertEquals(255, Color.alpha(b.getPixel(x, y)))
+            }
+        }
+    }
+
+    @Test
+    fun analyseRenderThenMarkerIsGone() {
+        val src = footage()
+        val report = analyze(src)
+        val q = report.perMarker[0] ?: throw AssertionError("marqueur 0 non trouvé : ${report.warnings}")
+        Log.i(TAG, "analyse : $q, frames=${report.track.frames.size}")
+        assertTrue("détection trop faible : $q", q.detectedRatio > 0.8f)
+
+        val out = File(context.cacheDir, "rendu-test.mp4")
+        val factory = AndroidOverlayFactory(context)
+        val request = RenderRequest(Uri.fromFile(src), report.track, listOf(SlotOverlaySpec(SlotPlacement(0), factory.card("QH"))), out)
+        val t0 = System.nanoTime()
+        val last = runBlocking { withTimeout(600_000) { Media3PredictionRenderer(context).render(request).last() } }
+        if (last is RenderProgress.Failed) throw AssertionError("rendu en échec", last.error)
+        assertTrue(last is RenderProgress.Done)
+        val renderMs = (System.nanoTime() - t0) / 1_000_000
+        assertTrue(out.length() > 10_000)
+
+        val after = analyze(out)
+        val residual = after.perMarker[0]?.detectedRatio ?: 0f
+        Log.i(TAG, "rendu ${renderMs} ms pour ${report.track.frames.size} images ; résidu marqueur 0 = $residual ; sortie ${out.length()} octets")
+        // Seules les images de fondu (marqueur perdu dans la source) peuvent encore le montrer.
+        assertTrue("marqueur encore visible sur ${residual * 100} % des images", residual < 0.03f)
+        assertEquals(trackCount(src, "video/"), trackCount(out, "video/"))
+        assertEquals(trackCount(src, "audio/"), trackCount(out, "audio/"))
+        assertEquals("taille de sortie", report.track.width to report.track.height, after.track.width to after.track.height)
+    }
+
+    private fun trackCount(f: File, prefix: String): Int {
+        val e = MediaExtractor()
+        e.setDataSource(f.absolutePath)
+        val n = (0 until e.trackCount).count { e.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith(prefix) == true }
+        e.release()
+        return n
+    }
+
+    private companion object {
+        const val TAG = "RenderInstrumentedTest"
+    }
+}
