@@ -79,6 +79,7 @@ fun receiverLine(ui: EmitterUi): Pair<androidx.compose.ui.graphics.Color, String
     else -> when (val r = ui.receiver) {
         is ReceiverStatus.Rendering -> Warn to "Reçu · préparation ${(r.fraction * 100).toInt()} %"
         ReceiverStatus.Ready -> Ok to "Prêt : la vidéo peut être lancée"
+        ReceiverStatus.Playing -> Ok to "En lecture"
         is ReceiverStatus.Error -> Bad to "Erreur du récepteur : ${r.message}"
         ReceiverStatus.Idle, null -> if (ui.delivery == Delivery.RECEIVED) Ok to "Reçu par le récepteur" else Ok to "Connecté, en attente du choix"
     }
