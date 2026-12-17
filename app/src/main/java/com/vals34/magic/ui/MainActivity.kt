@@ -1,260 +1,284 @@
 package com.vals34.magic.ui
 
 import android.Manifest
-import android.content.pm.PackageManager
-import android.net.Uri
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
-import android.widget.Button
-import android.widget.TextView
-import android.widget.Toast
+import android.os.VibrationEffect
+import android.os.Vibrator
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.google.zxing.BarcodeFormat
+import com.journeyapps.barcodescanner.BarcodeEncoder
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.vals34.magic.MagicApplication
-import com.vals34.magic.R
-import com.vals34.magic.device.DeviceCapabilities
+import com.vals34.magic.MagicDeps
+import com.vals34.magic.data.Role
 import com.vals34.magic.device.OemBackgroundHelper
-import com.vals34.magic.video.PlayerController
-import com.vals34.magic.video.RenderForegroundService
-import com.vals34.magic.video.RenderSession
-import com.vals34.magic.video.RenderWorker
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.vals34.magic.link.ReceiverStatus
+import com.vals34.magic.sheet.MarkerSheetPdf
+import com.vals34.magic.ui.emitter.EmitterConnectScreen
+import com.vals34.magic.ui.emitter.EmitterInputScreen
+import com.vals34.magic.ui.emitter.EmitterViewModel
+import com.vals34.magic.ui.receiver.AnalysisScreen
+import com.vals34.magic.ui.receiver.ReceiverHomeScreen
+import com.vals34.magic.ui.receiver.RecordRoute
+import com.vals34.magic.ui.receiver.ResultPlayer
+import com.vals34.magic.ui.receiver.SetupViewModel
+import com.vals34.magic.ui.receiver.SheetScreen
+import com.vals34.magic.ui.receiver.ShowScreen
+import com.vals34.magic.ui.receiver.ShowViewModel
+import com.vals34.magic.ui.receiver.SlotsScreen
+import com.vals34.magic.ui.receiver.VideoScreen
+import com.vals34.magic.ui.theme.MagicTheme
 import java.io.File
 
-/**
- * Écran unique, adaptatif (téléphone / tablette, portrait / paysage, encoches).
- * ExoPlayer est attaché dans `onStart` et relâché dans `onStop`.
- */
-class MainActivity : AppCompatActivity() {
-    private val player = PlayerController()
-    private val app: MagicApplication get() = application as MagicApplication
-    private lateinit var capabilities: DeviceCapabilities
-
-    private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val status = findViewById<TextView>(R.id.status)
-        status.setText(R.string.status_importing)
-        lifecycleScope.launch {
-            val copied = withContext(Dispatchers.IO) {
-                runCatching { copySource(uri) }
-            }
-            val bytes = copied.getOrNull() ?: 0L
-            if (copied.isSuccess && bytes > 0L) {
-                status.text = getString(R.string.status_source_imported_size, formatSize(bytes))
-                showFile(File(filesDir, SOURCE_NAME))
-            } else {
-                status.setText(R.string.status_import_failed)
-            }
-        }
-    }
-
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-        applyWindowInsets()
+        val deps = (application as MagicApplication).deps
+        setContent { MagicApp(deps) }
+    }
+}
 
-        capabilities = DeviceCapabilities(this)
-        renderCapabilitiesLabel()
+object Routes {
+    const val ROLE = "role"
+    const val RECEIVER = "receiver"
+    const val SHEET = "sheet"
+    const val VIDEO = "video"
+    const val RECORD = "record"
+    const val ANALYSIS = "analysis"
+    const val SLOTS = "slots"
+    const val SHOW = "show"
+    const val SETTINGS = "settings"
+    const val EMITTER = "emitter"
 
-        val status = findViewById<TextView>(R.id.status)
-        findViewById<Button>(R.id.btn_import).setOnClickListener {
-            pickVideo.launch(arrayOf("video/*"))
-        }
-        findViewById<Button>(R.id.btn_listen).setOnClickListener {
-            startListening(status)
-        }
-        findViewById<Button>(R.id.btn_render).setOnClickListener {
-            maybeRequestNotificationPermission()
-            startRender(status)
-        }
-        findViewById<Button>(R.id.btn_play).setOnClickListener {
-            val preview = previewFile()
-            if (preview == null) {
-                status.setText(R.string.status_no_output)
-            } else {
-                player.play(preview)
-            }
-        }
-        findViewById<Button>(R.id.btn_battery).setOnClickListener {
-            Toast.makeText(this, R.string.battery_guidance, Toast.LENGTH_LONG).show()
-            OemBackgroundHelper.openBatterySettings(this)
-        }
+    fun home(role: Role?) = when (role) { null -> ROLE; Role.RECEIVER -> RECEIVER; Role.EMITTER -> EMITTER }
+}
 
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                RenderSession.state.collect { state ->
-                    status.text = when (state) {
-                        is RenderSession.State.Idle -> idleStatus()
-                        is RenderSession.State.Running -> getString(
-                            R.string.status_rendering,
-                            (state.progress * 100).toInt(),
-                        )
-                        is RenderSession.State.Success -> getString(R.string.status_render_done)
-                        is RenderSession.State.Failed -> getString(R.string.status_render_failed, state.message)
-                    }
+@Composable
+fun MagicApp(deps: MagicDeps) {
+    val settings by deps.settings.settings.collectAsStateWithLifecycle()
+    val nav = rememberNavController()
+    val dim = settings.role == Role.EMITTER && settings.dimEmitter
+    MagicTheme(dim = dim) {
+        NavHost(nav, startDestination = Routes.home(settings.role)) {
+            composable(Routes.ROLE) {
+                RoleScreen { role ->
+                    deps.settings.update { it.copy(role = role) }
+                    nav.goHome(role)
                 }
             }
+            composable(Routes.RECEIVER) { ReceiverHomeRoute(deps, nav) }
+            composable(Routes.SHEET) { SheetRoute(deps) { nav.popBackStack() } }
+            composable(Routes.VIDEO) {
+                val vm = setupVm(deps)
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                val ctx = LocalContext.current
+                val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) vm.importVideo { ctx.contentResolver.openInputStream(uri) }
+                }
+                VideoScreen(ui, onRecord = { nav.navigate(Routes.RECORD) }, onImport = { pick.launch(arrayOf("video/*")) },
+                    onAnalyze = { vm.analyze(); nav.navigate(Routes.ANALYSIS) }, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.RECORD) {
+                val vm = setupVm(deps)
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                RecordRoute(
+                    deps.store, ui.enabledSlots.map { it.markerId }.ifEmpty { listOf(0) }, deps::liveDetector,
+                    onRecorded = { vm.onRecorded(); nav.popBackStack() }, onBack = { nav.popBackStack() },
+                )
+            }
+            composable(Routes.ANALYSIS) {
+                val vm = setupVm(deps)
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                AnalysisScreen(ui, onStart = vm::analyze, onCancel = vm::cancelAnalysis, onSlots = { nav.navigate(Routes.SLOTS) },
+                    onRedo = { nav.navigate(Routes.VIDEO) }, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.SLOTS) {
+                val vm = setupVm(deps)
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                val faces = rememberCardFaces()
+                SlotsScreen(ui.slots, (ui.analysis as? com.vals34.magic.ui.receiver.AnalysisUi.Done)?.summary, bitsOrNull(deps), faces,
+                    vm::updateSlot) { nav.popBackStack() }
+            }
+            composable(Routes.SHOW) { ShowRoute(deps) { nav.popBackStack() } }
+            composable(Routes.SETTINGS) {
+                val ctx = LocalContext.current
+                val setup = setupVm(deps)
+                SettingsScreen(
+                    settings, OemBackgroundHelper.isAggressiveOem(),
+                    onRole = { role -> deps.settings.update { it.copy(role = role) }; nav.goHome(role) },
+                    onDim = { v -> deps.settings.update { it.copy(dimEmitter = v) } },
+                    onAllowlist = { v -> deps.settings.update { it.copy(smsAllowlist = v) } },
+                    onBattery = { OemBackgroundHelper.openBatterySettings(ctx) },
+                    onResetProject = { deps.engine.reset(); deps.store.resetAll(); setup.refresh() },
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable(Routes.EMITTER) { EmitterRoute(deps, dim) { nav.navigate(Routes.SETTINGS) } }
         }
     }
+}
 
-    override fun onStart() {
-        super.onStart()
-        player.attach(this, findViewById(R.id.player_view))
-        restorePreview()
-    }
+private fun NavHostController.goHome(role: Role) {
+    navigate(Routes.home(role)) { popUpTo(0) { inclusive = true } }
+}
 
-    override fun onStop() {
-        player.release()
-        super.onStop()
-    }
+/** VM de préparation partagé par les écrans du récepteur (portée : activité). */
+@Composable
+private fun setupVm(deps: MagicDeps): SetupViewModel {
+    val owner = LocalActivity.current as ComponentActivity
+    return viewModel<SetupViewModel>(viewModelStoreOwner = owner, factory = viewModelFactory { initializer { SetupViewModel(deps) } })
+}
 
-    override fun onDestroy() {
-        if (isFinishing) {
-            app.localNetworkServer.stop()
-        }
-        super.onDestroy()
-    }
+private fun bitsOrNull(deps: MagicDeps): (Int) -> Array<BooleanArray>? = { id -> runCatching { deps.markerBits(id) }.getOrNull() }
 
-
-    private fun copySource(uri: Uri): Long {
-        val dest = File(filesDir, SOURCE_NAME)
-        val tmp = File(filesDir, "$SOURCE_NAME.part")
-        contentResolver.openInputStream(uri)?.use { input ->
-            tmp.outputStream().use { output -> input.copyTo(output) }
-        } ?: error("stream")
-        if (tmp.length() <= 0L) {
-            tmp.delete()
-            error("empty")
-        }
-        if (dest.exists() && !dest.delete()) {
-            error("replace")
-        }
-        if (!tmp.renameTo(dest)) {
-            tmp.copyTo(dest, overwrite = true)
-            tmp.delete()
-        }
-        return dest.length()
-    }
-
-    private fun idleStatus(): String {
-        val source = File(filesDir, SOURCE_NAME)
-        return if (source.isFile && source.length() > 0L) {
-            getString(R.string.status_source_imported_size, formatSize(source.length()))
-        } else {
-            getString(R.string.status_idle)
+@Composable
+private fun rememberCardFaces(): (String) -> ImageBitmap? {
+    val ctx = LocalContext.current
+    val cache = remember { HashMap<String, ImageBitmap?>() }
+    return { code ->
+        cache.getOrPut(code) {
+            runCatching { ctx.assets.open("cards/$code.webp").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
         }
     }
+}
 
-    private fun previewFile(): File? {
-        val source = File(filesDir, SOURCE_NAME).takeIf { it.isFile && it.length() > 0L }
-        val output = RenderSession.lastOutput?.takeIf { it.isFile && it.length() > 0L }
-        return listOfNotNull(source, output).maxByOrNull { it.lastModified() }
-    }
+@Composable
+private fun ReceiverHomeRoute(deps: MagicDeps, nav: NavHostController) {
+    val vm = setupVm(deps)
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refresh() }
+    ReceiverHomeScreen(
+        ui,
+        onSheet = { nav.navigate(Routes.SHEET) },
+        onVideo = { nav.navigate(Routes.VIDEO) },
+        onAnalysis = { nav.navigate(Routes.ANALYSIS) },
+        onSlots = { nav.navigate(Routes.SLOTS) },
+        onShow = { nav.navigate(Routes.SHOW) },
+        onSettings = { nav.navigate(Routes.SETTINGS) },
+    )
+}
 
-    private fun restorePreview() {
-        previewFile()?.let { showFile(it) }
-    }
-
-    private fun showFile(file: File) {
-        if (file.isFile && file.length() > 0L) {
-            player.play(file)
+@Composable
+private fun SheetRoute(deps: MagicDeps, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var message by remember { mutableStateOf<String?>(null) }
+    val pdf = remember { MarkerSheetPdf(deps::markerBits) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) {
+            message = runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { pdf.write(it) }; "PDF enregistré" }
+                .getOrElse { "PDF impossible : ${it.message ?: "module :vision pas encore intégré"}" }
         }
     }
+    SheetScreen(
+        bits = bitsOrNull(deps), message = message,
+        onExport = { save.launch(MarkerSheetPdf.FILE_NAME) },
+        onShare = { message = sharePdf(ctx, pdf) },
+        onBack = onBack,
+    )
+}
 
-    private fun formatSize(bytes: Long): String {
-        val mo = bytes / (1024.0 * 1024.0)
-        return if (mo >= 1.0) {
-            String.format(java.util.Locale.FRANCE, "%.1f Mo", mo)
-        } else {
-            val ko = bytes / 1024.0
-            String.format(java.util.Locale.FRANCE, "%.0f Ko", ko)
+private fun sharePdf(ctx: Context, pdf: MarkerSheetPdf): String? = runCatching {
+    val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
+    val file = File(dir, MarkerSheetPdf.FILE_NAME)
+    file.outputStream().use { pdf.write(it) }
+    val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
+    val send = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    ctx.startActivity(Intent.createChooser(send, "Partager ou imprimer les marqueurs"))
+    null
+}.getOrElse { "PDF impossible : ${it.message ?: "module :vision pas encore intégré"}" }
+
+@Composable
+private fun ShowRoute(deps: MagicDeps, onExit: () -> Unit) {
+    val vm: ShowViewModel = viewModel(factory = viewModelFactory { initializer { ShowViewModel(deps) } })
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        val window = (view.context as? ComponentActivity)?.window
+        val ctl = window?.let { WindowCompat.getInsetsController(it, view) }
+        ctl?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctl?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            view.keepScreenOn = false
+            ctl?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
+    ShowScreen(
+        ui,
+        qr = { pairing -> runCatching { BarcodeEncoder().encodeBitmap(pairing.toQrPayload(), BarcodeFormat.QR_CODE, 512, 512) }.getOrNull() },
+        onReset = vm::reset, onRetry = vm::retry, onExit = onExit,
+        player = { file -> ResultPlayer(file, onLongPress = vm::reset) },
+    )
+}
 
-    private fun applyWindowInsets() {
-        val root = findViewById<android.view.View>(R.id.root)
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-            )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
-        }
-    }
-
-    private fun renderCapabilitiesLabel() {
-        val label = findViewById<TextView>(R.id.capabilities)
-        val plan = capabilities.planFor(1920, 1080, 30)
-        val kind = getString(
-            if (plan.useSoftwareEncoder) R.string.status_encoder_sw else R.string.status_encoder_hw,
+@Composable
+private fun EmitterRoute(deps: MagicDeps, dim: Boolean, onSettings: () -> Unit) {
+    val vm: EmitterViewModel = viewModel(
+        viewModelStoreOwner = LocalActivity.current as ComponentActivity,
+        factory = viewModelFactory { initializer { EmitterViewModel(deps) } },
+    )
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let(vm::connectQr) }
+    LaunchedEffect(ui.receiver) { if (ui.receiver == ReceiverStatus.Ready) vibrate(ctx) }
+    if (!ui.connected) {
+        EmitterConnectScreen(
+            ui,
+            onScan = {
+                scan.launch(
+                    ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("QR du récepteur")
+                        .setBeepEnabled(false).setOrientationLocked(false),
+                )
+            },
+            onCode = vm::connectCode, onSettings = onSettings,
         )
-        label.text = getString(
-            R.string.status_capabilities,
-            plan.outputWidth,
-            plan.outputHeight,
-            plan.frameRate,
-            kind,
-            plan.detectMaxWidth,
+    } else {
+        EmitterInputScreen(
+            ui, onSlot = vm::selectSlot, onCard = vm::pickCard, onText = vm::setText, onNumber = vm::setNumber,
+            onSend = vm::send, onReplay = vm::replay, onReset = vm::reset, onSettings = onSettings, dim = dim,
         )
     }
+}
 
-    private fun startListening(status: TextView) {
-        app.localNetworkServer.start(lifecycleScope)
-        if (capabilities.hasTelephony) {
-            maybeRequestSmsPermission()
-            status.setText(R.string.status_listening_sms)
-        } else {
-            status.setText(R.string.status_no_sms)
-        }
-    }
-
-    private fun startRender(status: TextView) {
-        if (app.predictionReceiver.filledSlots().isEmpty()) {
-            status.setText(R.string.status_no_prediction)
-            return
-        }
-        val source = File(filesDir, SOURCE_NAME)
-        if (!source.isFile) {
-            status.setText(R.string.status_no_source)
-            return
-        }
-        val output = File(filesDir, OUTPUT_NAME)
-        RenderForegroundService.start(this, source, output)
-        RenderWorker.enqueue(this, source, output)
-    }
-
-    private fun maybeRequestSmsPermission() {
-        if (!capabilities.hasTelephony) return
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), REQ_SMS)
-        }
-    }
-
-    private fun maybeRequestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
-        }
-    }
-
-    companion object {
-        const val SOURCE_NAME = "base.mp4"
-        const val OUTPUT_NAME = "prediction.mp4"
-        private const val REQ_SMS = 100
-        private const val REQ_NOTIF = 101
-    }
+@Suppress("DEPRECATION")
+private fun vibrate(ctx: Context) {
+    val v = ctx.getSystemService(Vibrator::class.java) ?: return
+    runCatching { v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 80, 80, 80), -1)) }
 }

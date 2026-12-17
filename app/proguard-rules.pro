@@ -8,8 +8,8 @@
 -dontwarn androidx.media3.**
 
 # WorkManager et coroutines : les règles par défaut d'AndroidX suffisent en général.
--keepclassmembers class * extends androidx.work.Worker { public <init>(android.content.Context,androidx.work.WorkerParameters); }
--keepclassmembers class * extends androidx.work.CoroutineWorker { public <init>(android.content.Context,androidx.work.WorkerParameters); }
+
+
 
 # Modèle de slots / parseur (sérialisation simple, pas de GSON requis).
 -keep class com.vals34.magic.overlay.Slot { *; }

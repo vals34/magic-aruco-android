@@ -1,29 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Serveur TCP local + lecture / écriture de la vidéo rendue (stockage interne / SAF). -->
+    <!-- Lien local émetteur ↔ récepteur (:link). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
-    <!--
-      SMS : canal de secours, optionnel. Les tablettes sans radio peuvent installer
-      l'appli (telephony required=false). Permissions sensibles : usage privé / sideload.
-      Demandées à l'exécution uniquement si le matériel téléphonie est présent.
-    -->
+    <!-- Tournage de la vidéo de base (CameraX) et scan du QR (zxing). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- SMS : canal de secours optionnel (usage privé / sideload). -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.READ_SMS" />
 
-    <!-- Pré-rendu long (écran éteint) : FGS dataSync (API 34) / mediaProcessing (API 35+) + WorkManager. -->
+    <!-- Rendu : UN service de premier plan (mediaProcessing sur 15+, dataSync avant). Plus de WorkManager. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-
+    <!-- Vibration de l'émetteur quand le récepteur est prêt. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -42,7 +45,7 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
-            android:configChanges="keyboard|keyboardHidden|density"
+            android:configChanges="keyboard|keyboardHidden|density|orientation|screenSize|screenLayout|smallestScreenSize"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -52,9 +55,19 @@
         </activity>
 
         <service
-            android:name=".video.RenderForegroundService"
+            android:name=".show.RenderService"
             android:exported="false"
             android:foregroundServiceType="dataSync|mediaProcessing" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- Récepteur SMS : inerte sur les appareils sans téléphonie. -->
         <receiver

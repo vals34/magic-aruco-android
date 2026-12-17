@@ -1,0 +1,155 @@
+package com.vals34.magic.ui.emitter
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vals34.magic.link.ContentType
+import com.vals34.magic.link.LinkState
+import com.vals34.magic.link.ReceiverStatus
+import com.vals34.magic.overlay.Cards
+import com.vals34.magic.ui.components.CardPicker
+import com.vals34.magic.ui.components.StatusLine
+import com.vals34.magic.ui.theme.Bad
+import com.vals34.magic.ui.theme.Ok
+import com.vals34.magic.ui.theme.Warn
+
+@Composable
+fun EmitterConnectScreen(ui: EmitterUi, onScan: () -> Unit, onCode: (String) -> Unit, onSettings: () -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Émetteur", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Réglages") }
+            }
+            Text("Les deux téléphones doivent être sur le même Wi-Fi (ou le partage de connexion de l'un d'eux).", style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = onScan, enabled = !ui.connecting, modifier = Modifier.fillMaxWidth().height(64.dp)) { Text("Scanner le QR du récepteur") }
+            Text("ou", modifier = Modifier.align(Alignment.CenterHorizontally))
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                label = { Text("Code à 6 chiffres") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.headlineSmall,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier.fillMaxWidth().testTag("code"),
+            )
+            OutlinedButton(onClick = { onCode(code) }, enabled = code.length == 6 && !ui.connecting, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Se connecter") }
+            if (ui.connecting) LinearProgressIndicator(Modifier.fillMaxWidth())
+            ui.connectError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+fun receiverLine(ui: EmitterUi): Pair<androidx.compose.ui.graphics.Color, String> = when {
+    !ui.connected -> Bad to ((ui.link as? LinkState.Failed)?.reason ?: "Récepteur déconnecté")
+    ui.delivery == Delivery.SENDING -> Warn to "Envoi…"
+    ui.delivery == Delivery.FAILED -> Bad to "Échec de l'envoi : ${ui.deliveryError ?: ""}"
+    else -> when (val r = ui.receiver) {
+        is ReceiverStatus.Rendering -> Warn to "Reçu · préparation ${(r.fraction * 100).toInt()} %"
+        ReceiverStatus.Ready -> Ok to "Prêt : la vidéo peut être lancée"
+        ReceiverStatus.Playing -> Ok to "En lecture"
+        is ReceiverStatus.Error -> Bad to "Erreur du récepteur : ${r.message}"
+        ReceiverStatus.Idle, null -> if (ui.delivery == Delivery.RECEIVED) Ok to "Reçu par le récepteur" else Ok to "Connecté, en attente du choix"
+    }
+}
+
+@Composable
+fun EmitterInputScreen(
+    ui: EmitterUi,
+    onSlot: (Int) -> Unit,
+    onCard: (String) -> Unit,
+    onText: (String) -> Unit,
+    onNumber: (String) -> Unit,
+    onSend: () -> Unit,
+    onReplay: () -> Unit,
+    onReset: () -> Unit,
+    onSettings: () -> Unit,
+    dim: Boolean,
+) {
+    var mode by rememberSaveable(ui.selectedSlot) { mutableStateOf(ui.contents[ui.selectedSlot]?.type ?: ContentType.CARD) }
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val (color, text) = receiverLine(ui)
+                StatusLine(color, text, Modifier.weight(1f))
+                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Réglages") }
+            }
+            if (ui.receiver is ReceiverStatus.Rendering) {
+                LinearProgressIndicator(progress = { (ui.receiver as ReceiverStatus.Rendering).fraction }, modifier = Modifier.fillMaxWidth())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (i in 0 until 4) {
+                    val c = ui.contents[i]
+                    FilterChip(
+                        selected = ui.selectedSlot == i, onClick = { onSlot(i) },
+                        label = { Text("${i + 1}" + (c?.let { " · " + label(it.type, it.value) } ?: "")) },
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = mode == ContentType.CARD, onClick = { mode = ContentType.CARD }, label = { Text("Carte") })
+                FilterChip(selected = mode == ContentType.TEXT, onClick = { mode = ContentType.TEXT }, label = { Text("Texte") })
+                FilterChip(selected = mode == ContentType.NUMBER, onClick = { mode = ContentType.NUMBER }, label = { Text("Nombre") })
+            }
+            val current = ui.contents[ui.selectedSlot]
+            when (mode) {
+                ContentType.CARD -> CardPicker(current?.value?.takeIf { current.type == ContentType.CARD }, onCard, target = 64.dp, dimRed = dim)
+                ContentType.TEXT -> OutlinedTextField(
+                    value = current?.value?.takeIf { current.type == ContentType.TEXT }.orEmpty(), onValueChange = onText,
+                    label = { Text("Mot ou phrase courte") }, singleLine = true, textStyle = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ContentType.NUMBER -> OutlinedTextField(
+                    value = current?.value?.takeIf { current.type == ContentType.NUMBER }.orEmpty(), onValueChange = onNumber,
+                    label = { Text("Nombre") }, singleLine = true, textStyle = MaterialTheme.typography.headlineSmall,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Button(onClick = onSend, enabled = ui.canSend, modifier = Modifier.fillMaxWidth().height(72.dp).testTag("send")) {
+                Text("Envoyer", fontSize = 22.sp)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onReplay, enabled = ui.lastSent != null && ui.connected, modifier = Modifier.weight(1f).height(56.dp)) { Text("Rejouer") }
+                OutlinedButton(onClick = onReset, modifier = Modifier.weight(1f).height(56.dp)) { Text("Remettre à zéro") }
+            }
+        }
+    }
+}
+
+private fun label(type: ContentType, value: String) = when (type) {
+    ContentType.CARD -> Cards.short(value)
+    else -> value.take(8)
+}

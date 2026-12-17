@@ -1,0 +1,27 @@
+package com.vals34.magic
+
+import com.vals34.magic.data.ProjectStore
+import com.vals34.magic.data.SettingsStore
+import com.vals34.magic.link.EmitterEndpoint
+import com.vals34.magic.link.PairingInfo
+import com.vals34.magic.link.ReceiverEndpoint
+import com.vals34.magic.render.BaseVideoAnalyzer
+import com.vals34.magic.render.OverlayFactory
+import com.vals34.magic.render.PredictionRenderer
+import com.vals34.magic.show.ShowEngine
+import com.vals34.magic.vision.MarkerDetector
+
+/** Tout ce dont l'UI a besoin ; les tests passent des faux (vision, render, link). */
+interface MagicDeps {
+    val store: ProjectStore
+    val settings: SettingsStore
+    val engine: ShowEngine
+    val analyzer: BaseVideoAnalyzer
+    val overlays: OverlayFactory
+    fun receiverEndpoint(): ReceiverEndpoint
+    fun emitterEndpoint(): EmitterEndpoint
+    fun liveDetector(): MarkerDetector
+    fun markerBits(id: Int): Array<BooleanArray>
+    fun parsePairing(payload: String): PairingInfo?
+    fun renderer(): PredictionRenderer
+}
