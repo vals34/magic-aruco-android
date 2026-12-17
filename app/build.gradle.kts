@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -26,13 +28,25 @@ android {
         applicationId = "com.vals34.magic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.5.1"
+        versionCode = 7
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Clé release HORS du dépôt : fichier keystore.properties désigné par MAGIC_KEYSTORE_PROPERTIES
+    // (storeFile, storePassword, keyAlias, keyPassword). Sans lui, la release est signée en debug.
+    val releaseProps = System.getenv("MAGIC_KEYSTORE_PROPERTIES")?.let(::File)?.takeIf { it.isFile }
+        ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
     signingConfigs {
         getByName("debug")
+        if (releaseProps != null) {
+            create("release") {
+                storeFile = File(releaseProps.getProperty("storeFile"))
+                storePassword = releaseProps.getProperty("storePassword")
+                keyAlias = releaseProps.getProperty("keyAlias")
+                keyPassword = releaseProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -43,7 +57,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseProps != null) "release" else "debug")
         }
         debug {
             isMinifyEnabled = false
@@ -96,6 +110,8 @@ android {
         // Faux vision/render/link partagés entre tests JVM (Robolectric) et tests sur émulateur.
         getByName("test").java.srcDir("src/sharedTest/java")
         getByName("androidTest").java.srcDir("src/sharedTest/java")
+        // Vraies vidéos ArUco déjà versionnées par :render (nishant-1-5/aruco_detection, BSD-2) : pas de copie.
+        getByName("androidTest").assets.srcDir("../render/src/androidTest/assets")
     }
 
     testOptions {
@@ -182,3 +198,20 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:$composeBom"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
+
+// CI : après les tests sur émulateur (réussis ou non), affiche les mesures des tests de bout en bout
+// (logcat, tags MagicE2E / RenderInstrumentedTest) dans le journal GitHub Actions.
+val e2eLogcat = tasks.register("printE2eLogcat") {
+    val adb = android.adbExecutable
+    doLast {
+        runCatching {
+            val p = ProcessBuilder(adb.absolutePath, "logcat", "-d", "-s", "MagicE2E:I", "RenderInstrumentedTest:I")
+                .redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            p.waitFor()
+            println("=== Mesures e2e (logcat) ===")
+            println(out)
+        }.onFailure { e -> println("logcat indisponible : " + e.message) }
+    }
+}
+tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach { finalizedBy(e2eLogcat) }

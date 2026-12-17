@@ -8,7 +8,6 @@ import android.provider.Telephony
 import android.util.Log
 import com.vals34.magic.MagicApplication
 import com.vals34.magic.data.Role
-import com.vals34.magic.link.PredictionCodec
 
 /**
  * Canal de secours SMS (format compact de :link, ex. « MA1 0:C:QH 1:T:Paris »).
@@ -31,7 +30,11 @@ class SmsReceiver : BroadcastReceiver() {
             return
         }
         val body = messages.joinToString(separator = "") { it.messageBody ?: "" }
-        val prediction = runCatching { PredictionCodec.fromSms(body) }.getOrNull() ?: return
+        // Signature HMAC (secret d'appairage) + fenêtre de temps + anti-rejeu : voir :link deliverFromSms.
+        val prediction = app.deps.deliverSms(body) ?: run {
+            Log.i(TAG, "SMS ignoré (non signé, périmé ou déjà reçu)")
+            return
+        }
         app.deps.engine.submit(prediction)
     }
 

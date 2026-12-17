@@ -19,7 +19,12 @@ class CardsTest {
 
     @Test
     fun everyCardHasACc0FaceInAssets() {
-        val dir = java.io.File("src/main/assets/cards")
-        for (c in Cards.ALL) assertTrue("face manquante $c", java.io.File(dir, "$c.webp").isFile)
+        // Faces fournies par :render (assets fusionnés dans l'APK), noms normalisés par CardCodes.
+        val dir = java.io.File("../render/src/main/assets")
+        for (c in Cards.ALL) {
+            val path = com.vals34.magic.render.CardCodes.assetPath(c)
+            assertTrue("code non reconnu par :render $c", path != null)
+            assertTrue("face manquante $c", java.io.File(dir, path!!).isFile)
+        }
     }
 }

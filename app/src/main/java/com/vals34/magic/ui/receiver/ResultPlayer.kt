@@ -25,7 +25,7 @@ import java.io.File
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun ResultPlayer(video: File, onLongPress: () -> Unit) {
+fun ResultPlayer(video: File, onLongPress: () -> Unit, onPlay: () -> Unit = {}) {
     val context = LocalContext.current
     val player = remember(video) {
         ExoPlayer.Builder(context).build().apply {
@@ -50,6 +50,7 @@ fun ResultPlayer(video: File, onLongPress: () -> Unit) {
                     if (player.isPlaying) player.pause() else {
                         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
                         player.play()
+                        onPlay()
                     }
                 },
                 onLongPress = { onLongPress() },
