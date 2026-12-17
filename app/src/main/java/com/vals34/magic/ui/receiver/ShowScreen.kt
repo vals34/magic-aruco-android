@@ -3,6 +3,8 @@ package com.vals34.magic.ui.receiver
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,10 +18,15 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,9 +35,20 @@ import com.vals34.magic.link.PairingInfo
 import com.vals34.magic.show.ShowState
 import java.io.File
 
+/** Texte d'état discret du mode show (null = rien à afficher). */
+fun showStatusLabel(show: ShowState, connected: Boolean): String? = when (show) {
+    ShowState.Waiting -> if (connected) "• En attente · émetteur connecté" else "• En attente de l'émetteur"
+    is ShowState.Rendering -> "• Préparation ${(show.fraction * 100).toInt()} %"
+    is ShowState.Failed -> "! Erreur"
+    is ShowState.Ready -> null
+}
+
 /**
  * Mode show. Écran neutre (noir) tant que rien n'est prêt ; l'appairage n'est visible
- * qu'avant la connexion de l'émetteur. Quand le rendu est fini, [player] affiche
+ * qu'avant la connexion de l'émetteur. Une fois l'émetteur connecté, un petit texte gris
+ * en bas à gauche (« • En attente · émetteur connecté ») montre au magicien que l'appli
+ * tourne ; un tap sur l'écran noir affiche ou masque le détail (état, code d'appairage,
+ * accès au test sans émetteur). Quand le rendu est fini, [player] affiche
  * result.mp4 en plein écran (jamais la vidéo de base : ShowState.Ready ne porte que le résultat).
  */
 @Composable
@@ -40,6 +58,7 @@ fun ShowScreen(
     onReset: () -> Unit,
     onRetry: () -> Unit,
     onExit: () -> Unit,
+    onManualTest: (() -> Unit)? = null,
     player: @Composable (File) -> Unit,
 ) {
     val show = ui.show
@@ -49,8 +68,13 @@ fun ShowScreen(
         }
         return
     }
-    Box(Modifier.fillMaxSize().background(Color.Black).padding(20.dp)) {
-        val connected = ui.link is LinkState.Connected
+    var details by remember { mutableStateOf(false) }
+    val connected = ui.link is LinkState.Connected
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { details = !details }
+            .padding(20.dp),
+    ) {
         if (!connected) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Appairage", style = MaterialTheme.typography.titleLarge, color = Color.White)
@@ -67,19 +91,28 @@ fun ShowScreen(
                     else -> Text("Ouverture de l'écoute…", color = Color(0xFFBDBDBD))
                 }
             }
+        } else if (details && show !is ShowState.Failed) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val dim = Color(0xFF8A8A8A)
+                Text(
+                    when (show) {
+                        is ShowState.Rendering -> "Prédiction reçue · préparation de la vidéo ${(show.fraction * 100).toInt()} %"
+                        else -> "Émetteur connecté · en attente d'une prédiction"
+                    },
+                    color = dim,
+                )
+                ui.pairing?.let { Text("Code d'appairage : ${it.code.chunked(3).joinToString(" ")}", color = dim, fontFamily = FontFamily.Monospace) }
+                if (onManualTest != null && show is ShowState.Waiting) {
+                    TextButton(onClick = onManualTest, modifier = Modifier.testTag("show-manual")) { Text("Test sans émetteur", color = dim) }
+                }
+                Text("Touchez l'écran pour masquer.", color = Color(0xFF555555), style = MaterialTheme.typography.bodySmall)
+            }
         }
         // Indicateur discret en bas : visible pour le magicien, anodin pour le public.
         Row(Modifier.align(Alignment.BottomStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val dim = Color(0xFF5A5A5A)
-            Text(
-                when (show) {
-                    ShowState.Waiting -> if (connected) "•" else ""
-                    is ShowState.Rendering -> "${(show.fraction * 100).toInt()}"
-                    is ShowState.Failed -> "!"
-                    is ShowState.Ready -> ""
-                },
-                color = dim, fontSize = 14.sp,
-            )
+            showStatusLabel(show, connected)?.let {
+                Text(it, color = Color(0xFF6E6E6E), fontSize = 13.sp, modifier = Modifier.testTag("show-status"))
+            }
         }
         if (show is ShowState.Failed) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {

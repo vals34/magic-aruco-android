@@ -6,6 +6,7 @@ import com.vals34.magic.MagicDeps
 import com.vals34.magic.link.ContentType
 import com.vals34.magic.link.LinkState
 import com.vals34.magic.link.Prediction
+import com.vals34.magic.link.PredictionRules
 import com.vals34.magic.link.ReceiverStatus
 import com.vals34.magic.link.SlotContent
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,7 +14,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 enum class Delivery { NONE, SENDING, RECEIVED, FAILED }
 
@@ -33,7 +33,7 @@ data class EmitterUi(
 }
 
 /** Téléphone discret : appairage, saisie rapide, envoi, suivi du récepteur, rejouer / remettre à zéro. */
-class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { UUID.randomUUID().toString() }) : ViewModel() {
+class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { PredictionRules.newId() }) : ViewModel() {
     private val endpoint = deps.emitterEndpoint()
     private val parse = deps::parsePairing
     private val _ui = MutableStateFlow(EmitterUi())
@@ -105,7 +105,7 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { UUID
             val r = runCatching { endpoint.send(p) }.getOrElse { Result.failure(it) }
             _ui.update {
                 if (r.isSuccess) it.copy(delivery = Delivery.RECEIVED, lastSent = p)
-                else it.copy(delivery = Delivery.FAILED, deliveryError = r.exceptionOrNull()?.message ?: "Envoi impossible")
+                else it.copy(delivery = Delivery.FAILED, deliveryError = explainSendError(r.exceptionOrNull()))
             }
         }
     }
@@ -115,5 +115,29 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { UUID
 
     override fun onCleared() = endpoint.close()
 
-    companion object { const val MAX_TEXT = 40 }
+    companion object {
+        const val MAX_TEXT = 40
+
+        /**
+         * Message clair pour le magicien : ce qui ne va pas et quoi faire.
+         * Les raisons de :link sont courtes (« identifiant invalide », « code carte invalide »…).
+         */
+        fun explainSendError(e: Throwable?): String {
+            val reason = e?.message?.trim().orEmpty()
+            return when (reason) {
+                "identifiant invalide" -> "erreur interne de l'émetteur (identifiant de prédiction refusé). Mettez l'appli à jour sur les deux téléphones."
+                "aucun slot" -> "aucun choix à envoyer. Choisissez une carte, un texte ou un nombre."
+                "code carte invalide" -> "carte non reconnue. Choisissez une carte dans la grille."
+                "nombre invalide" -> "nombre non reconnu. Tapez seulement des chiffres (virgule ou point acceptés)."
+                "contenu vide" -> "le choix est vide. Remplissez l'emplacement avant d'envoyer."
+                "contenu trop long" -> "le texte est trop long. Raccourcissez-le."
+                "caractère de contrôle" -> "le texte contient un caractère interdit. Retapez-le."
+                "slot hors limites", "trop de slots", "slot en double" -> "emplacements incorrects ($reason). Touchez « Remettre à zéro » puis refaites le choix."
+                "prédiction vide" -> "le récepteur n'a rien reçu. Renvoyez le choix."
+                "pas connecté" -> "émetteur non connecté au téléphone de show. Reconnectez-vous avec le QR ou le code."
+                "" -> "envoi impossible. Vérifiez que les deux téléphones sont sur le même Wi-Fi (ou partage de connexion), puis renvoyez."
+                else -> reason
+            }
+        }
+    }
 }

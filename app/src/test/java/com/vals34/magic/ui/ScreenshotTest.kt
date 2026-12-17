@@ -107,7 +107,7 @@ class ScreenshotTest {
     @Test fun s12_showFailed() = shot("12-show-echec") {
         ShowScreen(ShowUi(link = LinkState.Connected("émetteur"), show = ShowState.Failed("p", "Exemple : décodeur indisponible")), { null }, {}, {}, {}) {}
     }
-    @Test fun s13_settings() = shot("13-reglages") { SettingsScreen(AppSettings(role = Role.RECEIVER), true, {}, {}, {}, {}, {}, {}) }
+    @Test fun s13_settings() = shot("13-reglages") { SettingsScreen(AppSettings(role = Role.RECEIVER), true, {}, {}, {}, {}, {}, {}, {}) }
     @Test fun s14_emitterConnect() = shot("14-emetteur-connexion", dim = true) { EmitterConnectScreen(EmitterUi(), {}, {}, {}) }
     @Test fun s15_emitterInput() = shot("15-emetteur-saisie-carte", dim = true) {
         EmitterInputScreen(
