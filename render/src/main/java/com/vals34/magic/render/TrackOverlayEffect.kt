@@ -55,11 +55,18 @@ internal class TrackOverlayShaderProgram(
     private var texWidth = 0
     private var texHeight = 0
     private var frameCount = 0
+    private val edgeProgram: GlProgram
+    private val edgeTex: Int
+    private val edgeFbo: Int
 
     init {
         try {
             glProgram = GlProgram(VERTEX_SHADER, FRAGMENT_SHADER)
             glProgram.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+            edgeProgram = GlProgram(VERTEX_SHADER, EDGE_SHADER)
+            edgeProgram.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+            edgeTex = GlUtil.createTexture(EDGE_W, EDGE_H, false)
+            edgeFbo = GlUtil.createFboForTexture(edgeTex)
             // Texture vide (1x1 transparente) pour les couches sans encre : le sampler reste valide.
             val empty = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
             for (i in 0 until SlotUniforms.MAX_SLOTS) {
@@ -95,8 +102,26 @@ internal class TrackOverlayShaderProgram(
             val frame = if (idx >= 0) track.frames[idx] else null
             val next = if (idx >= 0 && idx + 1 < track.frames.size) track.frames[idx + 1] else null
             val slots = SlotUniforms.compute(track, frame, next, layers, texWidth, texHeight)
+            val g = floatArrayOf(PaperFill.FILL_MARGIN, PaperFill.FEATHER, PaperFill.RING_START, PaperFill.RING_STEP)
+            // Passe 1 : bords papier (anneau autour de chaque marqueur) dans une petite texture 64x20,
+            // une seule fois par image, au lieu de 24 lectures par pixel remplacé.
+            val prevFbo = IntArray(1)
+            val prevViewport = IntArray(4)
+            GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)
+            GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevViewport, 0)
+            GlUtil.focusFramebufferUsingCurrentContext(edgeFbo, EDGE_W, EDGE_H)
+            edgeProgram.use()
+            edgeProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            for (i in 0 until SlotUniforms.MAX_SLOTS) edgeProgram.setFloatsUniform("uB" + i, slots.getOrNull(i)?.toTex ?: IDENTITY)
+            edgeProgram.setFloatsUniform("uG", g)
+            edgeProgram.bindAttributesAndUniforms()
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, prevFbo[0])
+            GLES20.glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3])
+            // Passe 2 : image complète.
             glProgram.use()
             glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            glProgram.setSamplerTexIdUniform("uEdge", edgeTex, SlotUniforms.MAX_SLOTS + 1)
             for (i in 0 until SlotUniforms.MAX_SLOTS) {
                 val s = slots.getOrNull(i)
                 glProgram.setSamplerTexIdUniform("uInk" + i, inkTex[i], i + 1)
@@ -105,7 +130,7 @@ internal class TrackOverlayShaderProgram(
                 glProgram.setFloatsUniform("uR" + i, s?.rect ?: UNIT_RECT)
                 glProgram.setFloatsUniform("uP" + i, s?.params ?: ZERO4)
             }
-            glProgram.setFloatsUniform("uG", floatArrayOf(PaperFill.FILL_MARGIN, PaperFill.FEATHER, PaperFill.RING_START, PaperFill.RING_STEP))
+            glProgram.setFloatsUniform("uG", g)
             glProgram.setFloatsUniform("uH", floatArrayOf(PaperFill.INK_STRENGTH, PaperFill.GRAIN / 255f, (frameCount++ % 64).toFloat(), if (debug) 1f else 0f))
             glProgram.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -118,6 +143,9 @@ internal class TrackOverlayShaderProgram(
         super.release()
         try {
             glProgram.delete()
+            edgeProgram.delete()
+            GlUtil.deleteFbo(edgeFbo)
+            GlUtil.deleteTexture(edgeTex)
             for (t in inkTex) if (t != 0) GlUtil.deleteTexture(t)
         } catch (e: GlUtil.GlException) {
             throw VideoFrameProcessingException(e)
@@ -139,6 +167,61 @@ void main() {
 }
 """
 
+        const val EDGE_W = 64
+        const val EDGE_H = 20
+
+        // Passe 1 : anneau de papier (plus clair de 3 échantillons vers l'extérieur) le long des 4 côtés
+        // et aux 4 coins de chaque couche ; même calcul que PaperFill / CpuCompositor côté JVM.
+        const val EDGE_SHADER = """
+precision highp float;
+uniform sampler2D uTexSampler;
+uniform mat3 uB0;
+uniform mat3 uB1;
+uniform mat3 uB2;
+uniform mat3 uB3;
+uniform vec4 uG;
+
+// w = 1 si le point est dans l'image, sinon luma = -1 pour ne jamais être choisi.
+vec4 src(mat3 B, vec2 p) {
+  vec3 q = B * vec3(p, 1.0);
+  vec2 st = q.xy / q.z;
+  float ok = step(0.0, st.x) * step(st.x, 1.0) * step(0.0, st.y) * step(st.y, 1.0);
+  return vec4(texture2D(uTexSampler, clamp(st, 0.0, 1.0)).rgb, ok);
+}
+
+const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+vec4 brighter(vec4 a, vec4 b) {
+  float la = a.w > 0.5 ? dot(a.rgb, LUMA) : -1.0;
+  float lb = b.w > 0.5 ? dot(b.rgb, LUMA) : -1.0;
+  return la >= lb ? a : b;
+}
+
+vec4 ring(mat3 B, vec2 p, vec2 d) {
+  return brighter(brighter(src(B, p), src(B, p + d * uG.w)), src(B, p + d * (2.0 * uG.w)));
+}
+void main() {
+  float col = floor(gl_FragCoord.x);
+  float row = floor(gl_FragCoord.y);
+  float layer = floor(row / 5.0);
+  float side = row - layer * 5.0;
+  mat3 B = layer < 0.5 ? uB0 : (layer < 1.5 ? uB1 : (layer < 2.5 ? uB2 : uB3));
+  float f = uG.x;
+  float r = uG.z;
+  float d = 0.7071;
+  float pv = col / 63.0 * (1.0 + 2.0 * f) - f;
+  vec4 v = vec4(0.0);
+  if (side < 0.5) v = ring(B, vec2(pv, -r), vec2(0.0, -1.0));
+  else if (side < 1.5) v = ring(B, vec2(pv, 1.0 + r), vec2(0.0, 1.0));
+  else if (side < 2.5) v = ring(B, vec2(-r, pv), vec2(-1.0, 0.0));
+  else if (side < 3.5) v = ring(B, vec2(1.0 + r, pv), vec2(1.0, 0.0));
+  else if (col < 0.5) v = ring(B, vec2(-r, -r), vec2(-d, -d));
+  else if (col < 1.5) v = ring(B, vec2(1.0 + r, -r), vec2(d, -d));
+  else if (col < 2.5) v = ring(B, vec2(1.0 + r, 1.0 + r), vec2(d, d));
+  else if (col < 3.5) v = ring(B, vec2(-r, 1.0 + r), vec2(-d, d));
+  gl_FragColor = v;
+}
+"""
+
         // Pas de sampler passé en paramètre de fonction (contourne des bugs de pilotes Adreno anciens).
         const val FRAGMENT_SHADER = """
 precision highp float;
@@ -147,6 +230,7 @@ uniform sampler2D uInk0;
 uniform sampler2D uInk1;
 uniform sampler2D uInk2;
 uniform sampler2D uInk3;
+uniform sampler2D uEdge;
 uniform mat3 uF0;
 uniform mat3 uF1;
 uniform mat3 uF2;
@@ -177,23 +261,13 @@ vec4 ink(int k, vec2 uv) {
   return texture2D(uInk3, uv);
 }
 
-// w = 1 si le point est dans l'image, sinon luma = -1 pour ne jamais être choisi.
-vec4 src(mat3 B, vec2 p) {
-  vec3 q = B * vec3(p, 1.0);
-  vec2 st = q.xy / q.z;
-  float ok = step(0.0, st.x) * step(st.x, 1.0) * step(0.0, st.y) * step(st.y, 1.0);
-  return vec4(texture2D(uTexSampler, clamp(st, 0.0, 1.0)).rgb, ok);
+// Bords papier précalculés (passe 1) : ligne = couche*5 + côté (0 haut, 1 bas, 2 gauche, 3 droite,
+// 4 coins), colonne = position le long du côté (0..63) ; alpha = échantillon dans l'image.
+vec4 edgeAt(int k, float side, float t) {
+  return texture2D(uEdge, vec2((t * 63.0 + 0.5) / 64.0, (float(k) * 5.0 + side + 0.5) / 20.0));
 }
-
-const vec3 LUMA = vec3(0.299, 0.587, 0.114);
-vec4 brighter(vec4 a, vec4 b) {
-  float la = a.w > 0.5 ? dot(a.rgb, LUMA) : -1.0;
-  float lb = b.w > 0.5 ? dot(b.rgb, LUMA) : -1.0;
-  return la >= lb ? a : b;
-}
-
-vec4 ring(mat3 B, vec2 p, vec2 d) {
-  return brighter(brighter(src(B, p), src(B, p + d * uG.w)), src(B, p + d * (2.0 * uG.w)));
+vec4 cornerAt(int k, float c) {
+  return texture2D(uEdge, vec2((c + 0.5) / 64.0, (float(k) * 5.0 + 4.5) / 20.0));
 }
 
 float hash(vec2 p) {
@@ -212,12 +286,10 @@ vec3 applyLayer(vec3 color, int k, mat3 F, mat3 B, vec4 R, vec4 P) {
   if (dist > 0.0) {
     float a = clamp((p.x + f) / (1.0 + 2.0 * f), 0.0, 1.0);
     float b = clamp((p.y + f) / (1.0 + 2.0 * f), 0.0, 1.0);
-    float r = uG.z;
-    float d = 0.7071;
-    vec4 T4 = ring(B, vec2(p.x, -r), vec2(0.0, -1.0));
-    vec4 B4 = ring(B, vec2(p.x, 1.0 + r), vec2(0.0, 1.0));
-    vec4 L4 = ring(B, vec2(-r, p.y), vec2(-1.0, 0.0));
-    vec4 R4 = ring(B, vec2(1.0 + r, p.y), vec2(1.0, 0.0));
+    vec4 T4 = edgeAt(k, 0.0, a);
+    vec4 B4 = edgeAt(k, 1.0, a);
+    vec4 L4 = edgeAt(k, 2.0, b);
+    vec4 R4 = edgeAt(k, 3.0, b);
     // Échantillon hors de l'image (marqueur coupé par le bord) : moyenne des côtés valides.
     float nv = T4.w + B4.w + L4.w + R4.w;
     vec3 fb = nv > 0.0 ? (T4.rgb * T4.w + B4.rgb * B4.w + L4.rgb * L4.w + R4.rgb * R4.w) / nv : color;
@@ -225,10 +297,10 @@ vec3 applyLayer(vec3 color, int k, mat3 F, mat3 B, vec4 R, vec4 P) {
     vec3 Bo = mix(fb, B4.rgb, B4.w);
     vec3 L = mix(fb, L4.rgb, L4.w);
     vec3 Ri = mix(fb, R4.rgb, R4.w);
-    vec4 k00 = ring(B, vec2(-r, -r), vec2(-d, -d));
-    vec4 k10 = ring(B, vec2(1.0 + r, -r), vec2(d, -d));
-    vec4 k11 = ring(B, vec2(1.0 + r, 1.0 + r), vec2(d, d));
-    vec4 k01 = ring(B, vec2(-r, 1.0 + r), vec2(-d, d));
+    vec4 k00 = cornerAt(k, 0.0);
+    vec4 k10 = cornerAt(k, 1.0);
+    vec4 k11 = cornerAt(k, 2.0);
+    vec4 k01 = cornerAt(k, 3.0);
     vec3 c00 = mix(fb, k00.rgb, k00.w);
     vec3 c10 = mix(fb, k10.rgb, k10.w);
     vec3 c11 = mix(fb, k11.rgb, k11.w);

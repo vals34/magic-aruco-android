@@ -49,13 +49,16 @@ class RenderInstrumentedTest {
 
     @Test
     fun overlayFactoryMakesOpaqueSquares() {
+        // v0.7 : plus de fond « papier » par défaut (le papier vient de la vidéo) ; un fond explicite reste opaque.
         val f = AndroidOverlayFactory(context)
-        for (b in listOf(f.text("Dame de cœur"), f.card("QH"), f.card("10s"))) {
-            assertEquals(b.width, b.height)
-            for ((x, y) in listOf(0 to 0, b.width - 1 to 0, 0 to b.height - 1, b.width / 2 to b.height / 2)) {
-                assertEquals(255, Color.alpha(b.getPixel(x, y)))
-            }
+        val papered = f.text("Dame de cœur", TextStyle(paperArgb = 0xFFF2EEE6.toInt()))
+        val bare = f.text("Dame de cœur")
+        for (b in listOf(papered, bare, f.card("QH"), f.card("10s"))) assertEquals(b.width, b.height)
+        for ((x, y) in listOf(0 to 0, papered.width - 1 to 0, 0 to papered.height - 1, papered.width / 2 to papered.height / 2)) {
+            assertEquals(255, Color.alpha(papered.getPixel(x, y)))
         }
+        assertEquals(0, Color.alpha(bare.getPixel(0, 0)))
+        for (c in listOf(f.card("QH"), f.card("10s"))) assertEquals(255, Color.alpha(c.getPixel(c.width / 2, c.height / 2)))
     }
 
     @Test
