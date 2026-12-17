@@ -97,6 +97,9 @@ dependencies {
     implementation(libs.androidx.media3.transformer)
 
     implementation(libs.opencv)
+    implementation(project(":vision"))
+    implementation(project(":render"))
+    implementation(project(":link"))
 
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)
