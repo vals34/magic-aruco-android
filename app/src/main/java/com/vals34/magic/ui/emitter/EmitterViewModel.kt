@@ -1,0 +1,119 @@
+package com.vals34.magic.ui.emitter
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.vals34.magic.MagicDeps
+import com.vals34.magic.link.ContentType
+import com.vals34.magic.link.LinkState
+import com.vals34.magic.link.Prediction
+import com.vals34.magic.link.ReceiverStatus
+import com.vals34.magic.link.SlotContent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+enum class Delivery { NONE, SENDING, RECEIVED, FAILED }
+
+data class EmitterUi(
+    val link: LinkState = LinkState.Stopped,
+    val connecting: Boolean = false,
+    val connectError: String? = null,
+    val selectedSlot: Int = 0,
+    val contents: Map<Int, SlotContent> = emptyMap(),
+    val delivery: Delivery = Delivery.NONE,
+    val deliveryError: String? = null,
+    val lastSent: Prediction? = null,
+    val receiver: ReceiverStatus? = null,
+) {
+    val connected get() = link is LinkState.Connected
+    val canSend get() = connected && contents.isNotEmpty() && delivery != Delivery.SENDING
+}
+
+/** Téléphone discret : appairage, saisie rapide, envoi, suivi du récepteur, rejouer / remettre à zéro. */
+class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { UUID.randomUUID().toString() }) : ViewModel() {
+    private val endpoint = deps.emitterEndpoint()
+    private val parse = deps::parsePairing
+    private val _ui = MutableStateFlow(EmitterUi())
+    val ui: StateFlow<EmitterUi> = _ui.asStateFlow()
+
+    init {
+        viewModelScope.launch { endpoint.state.collect { s -> _ui.update { it.copy(link = s) } } }
+        viewModelScope.launch { endpoint.receiverStatus.collect { s -> _ui.update { it.copy(receiver = s) } } }
+    }
+
+    fun connectQr(payload: String) {
+        val info = parse(payload)
+        if (info == null) {
+            _ui.update { it.copy(connectError = "QR non reconnu : scannez le QR affiché par le récepteur") }
+            return
+        }
+        connect { endpoint.connect(info) }
+    }
+
+    fun connectCode(code: String) {
+        val digits = code.filter(Char::isDigit)
+        if (digits.length != 6) {
+            _ui.update { it.copy(connectError = "Le code fait 6 chiffres") }
+            return
+        }
+        connect { endpoint.connectByCode(digits) }
+    }
+
+    private fun connect(block: suspend () -> Result<Unit>) {
+        _ui.update { it.copy(connecting = true, connectError = null) }
+        viewModelScope.launch {
+            val r = runCatching { block() }.getOrElse { Result.failure(it) }
+            _ui.update {
+                it.copy(connecting = false, connectError = r.exceptionOrNull()?.let { e -> e.message ?: "Connexion impossible" })
+            }
+        }
+    }
+
+    fun selectSlot(slot: Int) = _ui.update { it.copy(selectedSlot = slot.coerceIn(0, 3)) }
+
+    fun pickCard(code: String) = put(ContentType.CARD, code)
+    fun setText(text: String) = put(ContentType.TEXT, text.take(MAX_TEXT))
+    fun setNumber(n: String) = put(ContentType.NUMBER, n.filter { it.isDigit() || it == '-' || it == ',' || it == '.' }.take(12))
+
+    private fun put(type: ContentType, value: String) = _ui.update {
+        val slot = it.selectedSlot
+        val next = if (value.isBlank()) it.contents - slot else it.contents + (slot to SlotContent(slot, type, value))
+        it.copy(contents = next)
+    }
+
+    fun clearSlot() = _ui.update { it.copy(contents = it.contents - it.selectedSlot) }
+
+    fun send() {
+        val s = _ui.value
+        if (!s.canSend) return
+        deliver(Prediction(newId(), s.contents.values.sortedBy { it.slot }))
+    }
+
+    /** Renvoie la dernière prédiction (même id) : le récepteur réaffiche la vidéo déjà prête sans refaire le rendu. */
+    fun replay() {
+        val last = _ui.value.lastSent ?: return
+        if (_ui.value.delivery == Delivery.SENDING) return
+        deliver(last)
+    }
+
+    private fun deliver(p: Prediction) {
+        _ui.update { it.copy(delivery = Delivery.SENDING, deliveryError = null) }
+        viewModelScope.launch {
+            val r = runCatching { endpoint.send(p) }.getOrElse { Result.failure(it) }
+            _ui.update {
+                if (r.isSuccess) it.copy(delivery = Delivery.RECEIVED, lastSent = p)
+                else it.copy(delivery = Delivery.FAILED, deliveryError = r.exceptionOrNull()?.message ?: "Envoi impossible")
+            }
+        }
+    }
+
+    /** Nouveau tour : efface la saisie et le suivi (la connexion reste ouverte). */
+    fun reset() = _ui.update { EmitterUi(link = it.link) }
+
+    override fun onCleared() = endpoint.close()
+
+    companion object { const val MAX_TEXT = 40 }
+}

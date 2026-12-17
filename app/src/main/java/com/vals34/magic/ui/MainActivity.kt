@@ -1,0 +1,284 @@
+package com.vals34.magic.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.google.zxing.BarcodeFormat
+import com.journeyapps.barcodescanner.BarcodeEncoder
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.vals34.magic.MagicApplication
+import com.vals34.magic.MagicDeps
+import com.vals34.magic.data.Role
+import com.vals34.magic.device.OemBackgroundHelper
+import com.vals34.magic.link.ReceiverStatus
+import com.vals34.magic.sheet.MarkerSheetPdf
+import com.vals34.magic.ui.emitter.EmitterConnectScreen
+import com.vals34.magic.ui.emitter.EmitterInputScreen
+import com.vals34.magic.ui.emitter.EmitterViewModel
+import com.vals34.magic.ui.receiver.AnalysisScreen
+import com.vals34.magic.ui.receiver.ReceiverHomeScreen
+import com.vals34.magic.ui.receiver.RecordRoute
+import com.vals34.magic.ui.receiver.ResultPlayer
+import com.vals34.magic.ui.receiver.SetupViewModel
+import com.vals34.magic.ui.receiver.SheetScreen
+import com.vals34.magic.ui.receiver.ShowScreen
+import com.vals34.magic.ui.receiver.ShowViewModel
+import com.vals34.magic.ui.receiver.SlotsScreen
+import com.vals34.magic.ui.receiver.VideoScreen
+import com.vals34.magic.ui.theme.MagicTheme
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val deps = (application as MagicApplication).deps
+        setContent { MagicApp(deps) }
+    }
+}
+
+object Routes {
+    const val ROLE = "role"
+    const val RECEIVER = "receiver"
+    const val SHEET = "sheet"
+    const val VIDEO = "video"
+    const val RECORD = "record"
+    const val ANALYSIS = "analysis"
+    const val SLOTS = "slots"
+    const val SHOW = "show"
+    const val SETTINGS = "settings"
+    const val EMITTER = "emitter"
+
+    fun home(role: Role?) = when (role) { null -> ROLE; Role.RECEIVER -> RECEIVER; Role.EMITTER -> EMITTER }
+}
+
+@Composable
+fun MagicApp(deps: MagicDeps) {
+    val settings by deps.settings.settings.collectAsStateWithLifecycle()
+    val nav = rememberNavController()
+    val dim = settings.role == Role.EMITTER && settings.dimEmitter
+    MagicTheme(dim = dim) {
+        NavHost(nav, startDestination = Routes.home(settings.role)) {
+            composable(Routes.ROLE) {
+                RoleScreen { role ->
+                    deps.settings.update { it.copy(role = role) }
+                    nav.goHome(role)
+                }
+            }
+            composable(Routes.RECEIVER) { ReceiverHomeRoute(deps, nav) }
+            composable(Routes.SHEET) { SheetRoute(deps) { nav.popBackStack() } }
+            composable(Routes.VIDEO) {
+                val vm = setupVm(deps)
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                val ctx = LocalContext.current
+                val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) vm.importVideo { ctx.contentResolver.openInputStream(uri) }
+                }
+                VideoScreen(ui, onRecord = { nav.navigate(Routes.RECORD) }, onImport = { pick.launch(arrayOf("video/*")) },
+                    onAnalyze = { vm.analyze(); nav.navigate(Routes.ANALYSIS) }, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.RECORD) {
+                val vm = setupVm(deps)
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                RecordRoute(
+                    deps.store, ui.enabledSlots.map { it.markerId }.ifEmpty { listOf(0) }, deps::liveDetector,
+                    onRecorded = { vm.onRecorded(); nav.popBackStack() }, onBack = { nav.popBackStack() },
+                )
+            }
+            composable(Routes.ANALYSIS) {
+                val vm = setupVm(deps)
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                AnalysisScreen(ui, onStart = vm::analyze, onCancel = vm::cancelAnalysis, onSlots = { nav.navigate(Routes.SLOTS) },
+                    onRedo = { nav.navigate(Routes.VIDEO) }, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.SLOTS) {
+                val vm = setupVm(deps)
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                val faces = rememberCardFaces()
+                SlotsScreen(ui.slots, (ui.analysis as? com.vals34.magic.ui.receiver.AnalysisUi.Done)?.summary, bitsOrNull(deps), faces,
+                    vm::updateSlot) { nav.popBackStack() }
+            }
+            composable(Routes.SHOW) { ShowRoute(deps) { nav.popBackStack() } }
+            composable(Routes.SETTINGS) {
+                val ctx = LocalContext.current
+                val setup = setupVm(deps)
+                SettingsScreen(
+                    settings, OemBackgroundHelper.isAggressiveOem(),
+                    onRole = { role -> deps.settings.update { it.copy(role = role) }; nav.goHome(role) },
+                    onDim = { v -> deps.settings.update { it.copy(dimEmitter = v) } },
+                    onAllowlist = { v -> deps.settings.update { it.copy(smsAllowlist = v) } },
+                    onBattery = { OemBackgroundHelper.openBatterySettings(ctx) },
+                    onResetProject = { deps.engine.reset(); deps.store.resetAll(); setup.refresh() },
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable(Routes.EMITTER) { EmitterRoute(deps, dim) { nav.navigate(Routes.SETTINGS) } }
+        }
+    }
+}
+
+private fun NavHostController.goHome(role: Role) {
+    navigate(Routes.home(role)) { popUpTo(0) { inclusive = true } }
+}
+
+/** VM de préparation partagé par les écrans du récepteur (portée : activité). */
+@Composable
+private fun setupVm(deps: MagicDeps): SetupViewModel {
+    val owner = LocalActivity.current as ComponentActivity
+    return viewModel<SetupViewModel>(viewModelStoreOwner = owner, factory = viewModelFactory { initializer { SetupViewModel(deps) } })
+}
+
+private fun bitsOrNull(deps: MagicDeps): (Int) -> Array<BooleanArray>? = { id -> runCatching { deps.markerBits(id) }.getOrNull() }
+
+@Composable
+private fun rememberCardFaces(): (String) -> ImageBitmap? {
+    val ctx = LocalContext.current
+    val cache = remember { HashMap<String, ImageBitmap?>() }
+    return { code ->
+        cache.getOrPut(code) {
+            runCatching { ctx.assets.open("cards/$code.webp").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
+        }
+    }
+}
+
+@Composable
+private fun ReceiverHomeRoute(deps: MagicDeps, nav: NavHostController) {
+    val vm = setupVm(deps)
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refresh() }
+    ReceiverHomeScreen(
+        ui,
+        onSheet = { nav.navigate(Routes.SHEET) },
+        onVideo = { nav.navigate(Routes.VIDEO) },
+        onAnalysis = { nav.navigate(Routes.ANALYSIS) },
+        onSlots = { nav.navigate(Routes.SLOTS) },
+        onShow = { nav.navigate(Routes.SHOW) },
+        onSettings = { nav.navigate(Routes.SETTINGS) },
+    )
+}
+
+@Composable
+private fun SheetRoute(deps: MagicDeps, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var message by remember { mutableStateOf<String?>(null) }
+    val pdf = remember { MarkerSheetPdf(deps::markerBits) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) {
+            message = runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { pdf.write(it) }; "PDF enregistré" }
+                .getOrElse { "PDF impossible : ${it.message ?: "module :vision pas encore intégré"}" }
+        }
+    }
+    SheetScreen(
+        bits = bitsOrNull(deps), message = message,
+        onExport = { save.launch(MarkerSheetPdf.FILE_NAME) },
+        onShare = { message = sharePdf(ctx, pdf) },
+        onBack = onBack,
+    )
+}
+
+private fun sharePdf(ctx: Context, pdf: MarkerSheetPdf): String? = runCatching {
+    val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
+    val file = File(dir, MarkerSheetPdf.FILE_NAME)
+    file.outputStream().use { pdf.write(it) }
+    val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
+    val send = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    ctx.startActivity(Intent.createChooser(send, "Partager ou imprimer les marqueurs"))
+    null
+}.getOrElse { "PDF impossible : ${it.message ?: "module :vision pas encore intégré"}" }
+
+@Composable
+private fun ShowRoute(deps: MagicDeps, onExit: () -> Unit) {
+    val vm: ShowViewModel = viewModel(factory = viewModelFactory { initializer { ShowViewModel(deps) } })
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        val window = (view.context as? ComponentActivity)?.window
+        val ctl = window?.let { WindowCompat.getInsetsController(it, view) }
+        ctl?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctl?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            view.keepScreenOn = false
+            ctl?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    ShowScreen(
+        ui,
+        qr = { pairing -> runCatching { BarcodeEncoder().encodeBitmap(pairing.toQrPayload(), BarcodeFormat.QR_CODE, 512, 512) }.getOrNull() },
+        onReset = vm::reset, onRetry = vm::retry, onExit = onExit,
+        player = { file -> ResultPlayer(file, onLongPress = vm::reset) },
+    )
+}
+
+@Composable
+private fun EmitterRoute(deps: MagicDeps, dim: Boolean, onSettings: () -> Unit) {
+    val vm: EmitterViewModel = viewModel(
+        viewModelStoreOwner = LocalActivity.current as ComponentActivity,
+        factory = viewModelFactory { initializer { EmitterViewModel(deps) } },
+    )
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let(vm::connectQr) }
+    LaunchedEffect(ui.receiver) { if (ui.receiver == ReceiverStatus.Ready) vibrate(ctx) }
+    if (!ui.connected) {
+        EmitterConnectScreen(
+            ui,
+            onScan = {
+                scan.launch(
+                    ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("QR du récepteur")
+                        .setBeepEnabled(false).setOrientationLocked(false),
+                )
+            },
+            onCode = vm::connectCode, onSettings = onSettings,
+        )
+    } else {
+        EmitterInputScreen(
+            ui, onSlot = vm::selectSlot, onCard = vm::pickCard, onText = vm::setText, onNumber = vm::setNumber,
+            onSend = vm::send, onReplay = vm::replay, onReset = vm::reset, onSettings = onSettings, dim = dim,
+        )
+    }
+}
+
+@Suppress("DEPRECATION")
+private fun vibrate(ctx: Context) {
+    val v = ctx.getSystemService(Vibrator::class.java) ?: return
+    runCatching { v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 80, 80, 80), -1)) }
+}

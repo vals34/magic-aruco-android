@@ -92,6 +92,12 @@ android {
         disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
     }
 
+    sourceSets {
+        // Faux vision/render/link partagés entre tests JVM (Robolectric) et tests sur émulateur.
+        getByName("test").java.srcDir("src/sharedTest/java")
+        getByName("androidTest").java.srcDir("src/sharedTest/java")
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
@@ -102,6 +108,14 @@ android {
             it.systemProperty("magic.screens.dir", rootProject.file("build/screens").absolutePath)
             it.maxHeapSize = "2g"
         }
+    }
+}
+
+// Tests JVM (Robolectric + captures Compose) sur la variante debug seulement : l'activité hôte
+// des tests Compose vient de ui-test-manifest, déclaré en debugImplementation.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { v ->
+        (v as? com.android.build.api.variant.HasUnitTestBuilder)?.enableUnitTest = false
     }
 }
 
@@ -161,4 +175,10 @@ dependencies {
     testImplementation("io.github.takahirom.roborazzi:roborazzi:$roborazzi")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:$roborazzi")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-junit-rule:$roborazzi")
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(platform("androidx.compose:compose-bom:$composeBom"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

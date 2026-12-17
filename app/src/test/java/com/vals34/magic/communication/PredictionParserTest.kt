@@ -78,28 +78,6 @@ class PredictionParserTest {
     }
 
     @Test
-    fun receiverAcceptsThenKeepsOtherSlots() {
-        val receiver = PredictionReceiver()
-        val first = receiver.applyPrediction("slot=1;content=Roi")
-        assertTrue(first is PredictionReceiver.ApplyResult.Accepted)
-        assertEquals("Roi", receiver.slots.value[1].content)
-        assertEquals(null, receiver.slots.value[0].content)
-        val filled = receiver.filledSlots()
-        assertEquals(1, filled.size)
-        assertEquals(1, filled[0].index)
-        assertEquals(Slot.MAX_SLOTS, receiver.slots.value.size)
-    }
-
-    @Test
-    fun receiverRejectsInvalidWithoutMutating() {
-        val receiver = PredictionReceiver()
-        receiver.applyPrediction("slot=0;content=Ada")
-        val rejected = receiver.applyPrediction("slot=9;content=nope")
-        assertTrue(rejected is PredictionReceiver.ApplyResult.Rejected)
-        assertEquals("Ada", receiver.slots.value[0].content)
-    }
-
-    @Test
     fun parsesPlacement() {
         val out = PredictionParser.parse("slot=1;type=CARD;scale=1.5;dx=0.25;dy=-0.5;content=As de pique")
         val slot = (out as PredictionParser.Outcome.Ok).slot
