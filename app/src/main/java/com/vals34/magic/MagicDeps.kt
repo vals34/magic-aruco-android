@@ -4,6 +4,7 @@ import com.vals34.magic.data.ProjectStore
 import com.vals34.magic.data.SettingsStore
 import com.vals34.magic.link.EmitterEndpoint
 import com.vals34.magic.link.PairingInfo
+import com.vals34.magic.link.Prediction
 import com.vals34.magic.link.ReceiverEndpoint
 import com.vals34.magic.render.BaseVideoAnalyzer
 import com.vals34.magic.render.OverlayFactory
@@ -24,4 +25,6 @@ interface MagicDeps {
     fun markerBits(id: Int): Array<BooleanArray>
     fun parsePairing(payload: String): PairingInfo?
     fun renderer(): PredictionRenderer
+    /** SMS de secours reçu : prédiction si la signature et l'anti-rejeu de :link l'acceptent. */
+    fun deliverSms(body: String): Prediction? = null
 }

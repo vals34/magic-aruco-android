@@ -171,7 +171,7 @@ private fun rememberCardFaces(): (String) -> ImageBitmap? {
     val cache = remember { HashMap<String, ImageBitmap?>() }
     return { code ->
         cache.getOrPut(code) {
-            runCatching { ctx.assets.open("cards/$code.webp").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
+            runCatching { ctx.assets.open(com.vals34.magic.render.CardCodes.assetPath(code) ?: error("carte inconnue")).use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
         }
     }
 }
@@ -244,7 +244,7 @@ private fun ShowRoute(deps: MagicDeps, onExit: () -> Unit) {
         ui,
         qr = { pairing -> runCatching { BarcodeEncoder().encodeBitmap(pairing.toQrPayload(), BarcodeFormat.QR_CODE, 512, 512) }.getOrNull() },
         onReset = vm::reset, onRetry = vm::retry, onExit = onExit,
-        player = { file -> ResultPlayer(file, onLongPress = vm::reset) },
+        player = { file -> ResultPlayer(file, onLongPress = vm::reset, onPlay = vm::onPlaying) },
     )
 }
 

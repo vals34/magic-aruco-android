@@ -81,7 +81,7 @@ class ScreenshotTest {
 
     private fun face(code: String) = runCatching {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        ctx.assets.open("cards/$code.webp").use { BitmapFactory.decodeStream(it).asImageBitmap() }
+        ctx.assets.open(com.vals34.magic.render.CardCodes.assetPath(code)!!).use { BitmapFactory.decodeStream(it).asImageBitmap() }
     }.getOrNull()
 
     @Test fun s01_role() = shot("01-choix-du-role") { RoleScreen {} }

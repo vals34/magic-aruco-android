@@ -17,7 +17,7 @@ sealed interface Delivery {
  * arrive avant l'ack (ack perdu) vaut accusé implicite ; un statut d'une autre prédiction est ignoré.
  */
 class DeliveryTracker {
-    var state: Delivery? = null
+    @Volatile var state: Delivery? = null
         private set
 
     @Synchronized

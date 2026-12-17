@@ -93,7 +93,8 @@ class LoopbackIntegrationTest {
         val watch = launch(Dispatchers.IO) { e.state.collect { states += it } }
         delay(100)
         r.dropActiveConnection()
-        eventually { states.lastOrNull { it is LinkState.Waiting } }
+        // Parcourir une synchronizedList exige son verrou (sinon ConcurrentModificationException vue en CI).
+        eventually { synchronized(states) { states.lastOrNull { it is LinkState.Waiting } } }
         watch.cancel()
         eventually { e.state.value as? LinkState.Connected }
         assertTrue(e.send(card).isSuccess)
@@ -130,7 +131,7 @@ class LoopbackIntegrationTest {
         assertTrue(e.send(card).isSuccess)
         assertTrue(e.send(card.copy(id = "p2")).isSuccess)
         delay(300)
-        assertEquals(listOf("p1", "p2"), received.map { it.id })
+        assertEquals(listOf("p1", "p2"), synchronized(received) { received.map { it.id } })
         job.cancel()
     }
 
@@ -196,7 +197,7 @@ class LoopbackIntegrationTest {
             assertNull(runCatching { reader.readLine() }.getOrNull())
         }
         delay(200)
-        assertEquals(listOf("p1"), received.map { it.id })
+        assertEquals(listOf("p1"), synchronized(received) { received.map { it.id } })
         job.cancel()
     }
 

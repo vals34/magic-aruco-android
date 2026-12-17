@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.vals34.magic.MagicDeps
 import com.vals34.magic.link.LinkState
 import com.vals34.magic.link.PairingInfo
+import com.vals34.magic.link.ReceiverStatus
 import com.vals34.magic.show.ShowState
 import com.vals34.magic.show.toReceiverStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,11 @@ class ShowViewModel(private val deps: MagicDeps) : ViewModel() {
     fun reset() = engine.reset()
 
     fun retry() = engine.retry()
+
+    /** Le magicien a lancé la vidéo rendue : l'émetteur affiche « En lecture ». */
+    fun onPlaying() {
+        viewModelScope.launch { runCatching { endpoint.publishStatus(ReceiverStatus.Playing) } }
+    }
 
     override fun onCleared() {
         endpoint.stop()
