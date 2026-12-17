@@ -59,16 +59,33 @@ import com.vals34.magic.data.ProjectStore
 import com.vals34.magic.ui.components.Dot
 import com.vals34.magic.ui.theme.Bad
 import com.vals34.magic.ui.theme.Ok
+import com.vals34.magic.ui.theme.Warn
+import com.vals34.magic.vision.Quad
+import kotlin.math.hypot
 import com.vals34.magic.vision.GrayFrame
 import com.vals34.magic.vision.MarkerDetector
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 
+/**
+ * Seuil d'alerte en direct : les vidéos de test montrent des marqueurs de ~26-32 px mal détectés ;
+ * on prévient dès ~55 px (équivalent 1080p), avant le seuil rouge de 40 px du rapport d'analyse.
+ */
+const val MIN_LIVE_SIDE_PX = 55f
+
+/** Côté moyen du quad, ramené à une image dont le petit côté fait 1080 px (l'analyse tourne en basse résolution). */
+fun apparentSide1080(q: Quad, frameW: Int, frameH: Int): Float {
+    val p = q.points()
+    val mean = (0 until 4).map { i -> hypot(p[i].x - p[(i + 1) % 4].x, p[i].y - p[(i + 1) % 4].y) }.average().toFloat()
+    return mean * 1080f / minOf(frameW, frameH).coerceAtLeast(1)
+}
+
 /** Bandeau de guidage par-dessus l'aperçu caméra (sans état CameraX : capturable en test). */
 @Composable
 fun RecordOverlay(
     expected: List<Int>,
-    detected: Set<Int>,
+    /** Marqueurs vus -> côté apparent en px ramené à une vidéo 1080p. */
+    detected: Map<Int, Float>,
     detectorAvailable: Boolean,
     recording: Boolean,
     locked: Boolean,
@@ -83,14 +100,18 @@ fun RecordOverlay(
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 for (id in expected) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Dot(if (id in detected) Ok else Bad)
-                        Text("ID $id", color = Color.White)
+                        val side = detected[id]
+                        val small = side != null && side < MIN_LIVE_SIDE_PX
+                        Dot(if (side == null) Bad else if (small) Warn else Ok)
+                        Text(if (small) "ID $id trop petit" else "ID $id", color = Color.White)
                     }
                 }
             }
             Text(
                 when {
                     !detectorAvailable -> "Détection en direct indisponible : vérifiez vous-même que les marqueurs sont bien visibles."
+                    expected.any { id -> detected[id]?.let { it < MIN_LIVE_SIDE_PX } == true } ->
+                        "Marqueur trop petit à l'écran (moins de ${MIN_LIVE_SIDE_PX.toInt()} px) : rapprochez-vous ou imprimez-le plus grand."
                     expected.all { it in detected } -> "Tous les marqueurs sont vus."
                     else -> "Cadrez pour que chaque point passe au vert."
                 },
@@ -144,7 +165,7 @@ fun RecordRoute(store: ProjectStore, expected: List<Int>, detectorFactory: () ->
         return
     }
 
-    var detected by remember { mutableStateOf(emptySet<Int>()) }
+    var detected by remember { mutableStateOf(emptyMap<Int, Float>()) }
     var detectorOk by remember { mutableStateOf(true) }
     var recording by remember { mutableStateOf<Recording?>(null) }
     var locked by remember { mutableStateOf(false) }
@@ -173,7 +194,7 @@ fun RecordRoute(store: ProjectStore, expected: List<Int>, detectorFactory: () ->
                     val bytes = ByteArray(buf.remaining()).also { b -> buf.get(b) }
                     val frame = GrayFrame(it.width, it.height, bytes, plane.rowStride)
                     runCatching { detector.detect(frame) }
-                        .onSuccess { d -> detected = d.map { x -> x.id }.toSet() }
+                        .onSuccess { d -> detected = d.associate { x -> x.id to apparentSide1080(x.corners, it.width, it.height) } }
                         .onFailure { detectorOk = false }
                 }
             }

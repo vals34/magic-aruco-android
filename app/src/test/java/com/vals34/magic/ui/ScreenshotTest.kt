@@ -92,7 +92,7 @@ class ScreenshotTest {
     @Test fun s06_record() = shot("06-tournage-guidage") {
         Box(Modifier.fillMaxSize().background(Color(0xFF2B2B2B))) {
             Text("(aperçu caméra)", color = Color.Gray, modifier = Modifier.align(Alignment.Center))
-            RecordOverlay(listOf(0, 1, 2), setOf(0, 2), true, recording = true, locked = true, elapsedS = 12, onLock = {}, onRecord = {}, onBack = {})
+            RecordOverlay(listOf(0, 1, 2), mapOf(0 to 120f, 2 to 31f), true, recording = true, locked = true, elapsedS = 12, onLock = {}, onRecord = {}, onBack = {})
         }
     }
     @Test fun s07_analysisRunning() = shot("07-analyse-en-cours") { AnalysisScreen(SetupUi(hasBaseVideo = true, analysis = AnalysisUi.Running(0.42f), slots = slots), {}, {}, {}, {}, {}) }
