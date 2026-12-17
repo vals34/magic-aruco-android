@@ -1,0 +1,13 @@
+6x6_nishant1_handheld_turn: PASS | (a) marqueurs restants sur GT 0 (total 0) | (b) IoU moyen 0.974, part IoU>=0.9 100.0 % | (c) gigue mediane 0.36 px, p95 0.91 px
+6x6_nishant2_handheld_fast: PASS | (a) marqueurs restants sur GT 0 (total 0) | (b) IoU moyen 0.972, part IoU>=0.9 100.0 % | (c) gigue mediane 0.48 px, p95 1.27 px
+6x6_nishant3_static_then_move: PASS | (a) marqueurs restants sur GT 0 (total 0) | (b) IoU moyen 0.969, part IoU>=0.9 100.0 % | (c) gigue mediane 0.40 px, p95 1.18 px
+6x6_nishant4_marker_cut_by_border: PASS | (a) marqueurs restants sur GT 0 (total 0) | (b) IoU moyen 0.976, part IoU>=0.9 100.0 % | (c) gigue mediane 0.46 px, p95 1.24 px
+6x6_mecaruco_pendulum_occlusion: PASS | (a) marqueurs restants sur GT 0 (total 0) | (b) IoU moyen 0.968, part IoU>=0.9 100.0 % | (c) gigue mediane 0.41 px, p95 1.03 px
+6x6_mecaruco_board_rot180: FAIL | (a) marqueurs restants sur GT 1 (total 1) | (b) IoU moyen 0.965, part IoU>=0.9 100.0 % | (c) gigue mediane 0.35 px, p95 0.84 px | echecs: a_no_marker_left
+5x5_reedajohns_wall_4markers_approach: PASS | (a) marqueurs restants sur GT 0 (total 0) | (b) IoU moyen 0.957, part IoU>=0.9 100.0 % | (c) gigue mediane 0.36 px, p95 0.90 px
+5x5_arturoemx_whiteboard_angles: PASS | (a) marqueurs restants sur GT 0 (total 0) | (b) IoU moyen 0.977, part IoU>=0.9 100.0 % | (c) gigue mediane 0.53 px, p95 1.19 px
+4x4_itassadar_table_leave_reenter: PASS | (a) marqueurs restants sur GT 0 (total 6) | (b) IoU moyen 0.968, part IoU>=0.9 100.0 % | (c) gigue mediane 0.38 px, p95 0.78 px
+5x5_jshulgach_cube_handheld_occlusion: FAIL | (a) marqueurs restants sur GT 0 (total 0) | (b) IoU moyen 0.889, part IoU>=0.9 62.9 % | (c) gigue mediane 0.31 px, p95 0.73 px | echecs: b_coverage_iou
+6x6_nishant3_rot90_meta: ERREUR video illisible
+6x6_nishant3_rot180_meta: PASS | (a) marqueurs restants sur GT 0 (total 0) | (b) IoU moyen 0.969, part IoU>=0.9 100.0 % | (c) gigue mediane 0.40 px, p95 1.18 px
+6x6_nishant3_rot270_meta: PASS | (a) marqueurs restants sur GT 0 (total 0) | (b) IoU moyen 0.969, part IoU>=0.9 100.0 % | (c) gigue mediane 0.40 px, p95 1.18 px
