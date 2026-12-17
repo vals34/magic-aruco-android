@@ -1,7 +1,18 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.serialization)
+    // Compilateur Compose officiel de Kotlin 2.x (même version que le plugin Kotlin du catalogue).
+    id("org.jetbrains.kotlin.plugin.compose") version libs.versions.kotlin.get()
 }
+
+// Versions propres à l'UI (W3). Déclarées ici pour ne pas toucher le catalogue partagé
+// pendant le travail en parallèle ; l'intégrateur peut les y déplacer.
+val composeBom = "2025.01.01" // Compose 1.7.x, compatible compileSdk 35
+val navigationCompose = "2.8.5"
+val robolectric = "4.14.1"
+val roborazzi = "1.40.1"
+val androidxTestCore = "1.6.1"
 
 android {
     namespace = "com.vals34.magic"
@@ -17,6 +28,7 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "0.5.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -49,7 +61,7 @@ android {
     }
 
     buildFeatures {
-        viewBinding = true
+        compose = true
         buildConfig = true
     }
 
@@ -67,18 +79,29 @@ android {
             useLegacyPackaging = false
         }
         resources {
-            excludes += setOf("META-INF/LICENSE", "META-INF/LICENSE.txt", "META-INF/NOTICE", "META-INF/NOTICE.txt")
+            excludes += setOf(
+                "META-INF/LICENSE", "META-INF/LICENSE.txt", "META-INF/NOTICE", "META-INF/NOTICE.txt",
+                "META-INF/LICENSE.md", "META-INF/LICENSE-notice.md", "META-INF/AL2.0", "META-INF/LGPL2.1",
+            )
         }
     }
 
     lint {
         abortOnError = true
         checkReleaseBuilds = true
-        disable += setOf("GradleDependency", "AndroidGradlePluginVersion")
+        disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
     }
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            // Captures d'écran Roborazzi (Robolectric) de chaque écran.
+            it.systemProperty("roborazzi.test.record", "true")
+            it.systemProperty("magic.screens.dir", rootProject.file("build/screens").absolutePath)
+            it.maxHeapSize = "2g"
+        }
     }
 }
 
@@ -87,10 +110,22 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.google.material)
     implementation(libs.androidx.activity.ktx)
-    implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.service)
-    implementation(libs.androidx.work.runtime.ktx)
+
+    // Jetpack Compose + Material 3 (androidx, Apache-2.0)
+    implementation(platform("androidx.compose:compose-bom:$composeBom"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.navigation:navigation-compose:$navigationCompose")
+    debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
@@ -101,13 +136,29 @@ dependencies {
     implementation(project(":render"))
     implementation(project(":link"))
 
+    // CameraX (d'après android/camera-samples CameraXVideo, Apache-2.0)
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+    implementation("androidx.camera:camera-video:1.5.3")
 
+    // QR : journeyapps/zxing-android-embedded (Apache-2.0), sans Google Play
+    implementation(libs.zxing.android.embedded)
+
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation("org.robolectric:robolectric:$robolectric")
+    testImplementation("androidx.test:core:$androidxTestCore")
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(platform("androidx.compose:compose-bom:$composeBom"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:$roborazzi")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:$roborazzi")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-junit-rule:$roborazzi")
 }
