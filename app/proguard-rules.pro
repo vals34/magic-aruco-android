@@ -11,9 +11,10 @@
 
 
 
-# Modèle de slots / parseur (sérialisation simple, pas de GSON requis).
--keep class com.vals34.magic.overlay.Slot { *; }
--keep class com.vals34.magic.overlay.SlotType { *; }
+# Protocole :link et projet (kotlinx.serialization) : les règles livrées avec la bibliothèque
+# gardent les sérialiseurs générés ; on garde aussi les modèles par prudence (préversion).
+-keep class com.vals34.magic.link.** { *; }
+-keep class com.vals34.magic.data.** { *; }
 
 # CameraX
 -keep class androidx.camera.** { *; }
