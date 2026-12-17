@@ -87,7 +87,9 @@ data class AnalysisReport(
 data class AnalyzerConfig(
     val maxGapMs: Long = 400,
     val smoothing: Float = 0.5f,
-    val fadeMs: Long = 250,
+    val fadeMs: Long = 400,
+    /** Après la dernière position connue : l'overlay reste plein [holdMs] (occultation brève), puis fondu [fadeMs]. */
+    val holdMs: Long = 800,
     val paperLuma: Float = 245f,
     val minSidePx: Float = 40f,
     /** Durée max de suivi par flux optique après la dernière détection (0 = pas de suivi). */
@@ -436,18 +438,20 @@ internal object TrackBuilder {
     private fun addFades(id: Int, filled: Array<Filled?>, pts: LongArray, segments: List<Pair<Int, Int>>, config: AnalyzerConfig, out: Array<MarkerSample?>) {
         if (config.fadeMs <= 0) return
         val fadeUs = config.fadeMs * 1000
+        val holdUs = config.holdMs * 1000
+        fun opacity(dt: Long): Float = if (dt <= holdUs) 1f else 1f - (dt - holdUs).toFloat() / fadeUs
         for ((s, e) in segments) {
             val tail = filled[e]!!
             var i = e + 1
-            while (i < pts.size && filled[i] == null && pts[i] - pts[e] < fadeUs) {
-                val op = 1f - (pts[i] - pts[e]).toFloat() / fadeUs
+            while (i < pts.size && filled[i] == null && pts[i] - pts[e] < holdUs + fadeUs) {
+                val op = opacity(pts[i] - pts[e])
                 if ((out[i]?.opacity ?: 0f) < op) out[i] = sample(id, Filled(tail.xy, SampleSource.EXTRAPOLATED, tail.luma), op, config)
                 i++
             }
             val head = filled[s]!!
             i = s - 1
-            while (i >= 0 && filled[i] == null && pts[s] - pts[i] < fadeUs) {
-                val op = 1f - (pts[s] - pts[i]).toFloat() / fadeUs
+            while (i >= 0 && filled[i] == null && pts[s] - pts[i] < holdUs + fadeUs) {
+                val op = opacity(pts[s] - pts[i])
                 if ((out[i]?.opacity ?: 0f) < op) out[i] = sample(id, Filled(head.xy, SampleSource.EXTRAPOLATED, head.luma), op, config)
                 i--
             }

@@ -30,13 +30,20 @@ interface MarkerDetector {
  */
 class OpenCvArucoDetector(
     val dictionary: Int = DICT_6X6_250,
-    val maxDetectWidth: Int = 960,
+    val maxDetectWidth: Int = 1280,
     val allowedIds: Set<Int>? = null,
 ) : MarkerDetector {
     private val detector: ArucoDetector by lazy {
         val params = DetectorParameters()
         params._cornerRefinementMethod = Objdetect.CORNER_REFINE_SUBPIX
         params._cornerRefinementWinSize = 4
+        // Mesuré sur les vraies vidéos (15 s/clip) : fenêtres de seuillage 3..35 pas 6, constante 7 →
+        // +16 % de détections sur des marqueurs de 26-32 px (Deadspree pose_input), sans nouvel
+        // identifiant faux. errorCorrectionRate 0,8 et polygonalApprox 0,06 rejetés (faux identifiants).
+        params.set_adaptiveThreshWinSizeMin(3)
+        params.set_adaptiveThreshWinSizeMax(35)
+        params.set_adaptiveThreshWinSizeStep(6)
+        params.set_adaptiveThreshConstant(7.0)
         ArucoDetector(Objdetect.getPredefinedDictionary(dictionary), params)
     }
     private var full: Mat? = null
