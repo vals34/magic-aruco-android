@@ -173,13 +173,26 @@ class ShowEngine(
             }
         }
 
-        /** Contenu final de chaque slot actif : valeur envoyée par l'émetteur, sinon valeur par défaut. */
-        fun resolveSlots(slots: List<SlotConfig>, prediction: Prediction): List<Triple<SlotConfig, ContentType, String>> =
-            slots.filter { it.enabled }.mapNotNull { cfg ->
+        /**
+         * Contenu final de chaque slot actif : valeur envoyée par l'émetteur, sinon valeur par défaut.
+         * Si aucun slot actif n'a de valeur (par ex. seul l'emplacement 1 était activé par défaut mais
+         * l'émetteur a rempli l'emplacement 2), on utilise les slots explicitement envoyés plutôt que
+         * d'échouer sur « Aucun slot à remplir ».
+         */
+        fun resolveSlots(slots: List<SlotConfig>, prediction: Prediction): List<Triple<SlotConfig, ContentType, String>> {
+            val primary = slots.filter { it.enabled }.mapNotNull { cfg ->
                 val sent = prediction.slots.firstOrNull { it.slot == cfg.slot }
                 val type = sent?.type ?: cfg.type
                 val value = sent?.value?.takeIf { it.isNotBlank() } ?: cfg.defaultValue
                 if (value.isBlank()) null else Triple(cfg, type, value)
             }
+            if (primary.isNotEmpty()) return primary
+            val bySlot = slots.associateBy { it.slot }
+            return prediction.slots.mapNotNull { sent ->
+                val value = sent.value.trim()
+                if (value.isBlank()) null
+                else Triple(bySlot[sent.slot] ?: SlotConfig(slot = sent.slot, markerId = sent.slot, enabled = true), sent.type, value)
+            }
+        }
     }
 }

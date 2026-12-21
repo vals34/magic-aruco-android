@@ -37,6 +37,8 @@ fun ReceiverHomeScreen(
     onSettings: () -> Unit,
     /** Retour à la galerie (mode spectacle v0.7) ; null = masqué. */
     onGallery: (() -> Unit)? = null,
+    /** Mode solo : aperçu sur image réelle + rendu sans second téléphone ; null = masqué. */
+    onSolo: (() -> Unit)? = null,
 ) {
     ScreenScaffold("Récepteur", actions = {
         IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Réglages") }
@@ -65,6 +67,11 @@ fun ReceiverHomeScreen(
         Step(4, "Prédictions", "${ui.enabledSlots.size} emplacement(s) actif(s) : texte manuscrit ou carte.", null, onSlots)
         Button(onClick = onShow, enabled = ui.readyForShow, modifier = Modifier.fillMaxWidth().height(56.dp)) {
             Text("5. Mode show")
+        }
+        if (onSolo != null) {
+            OutlinedButton(onClick = onSolo, modifier = Modifier.fillMaxWidth().testTag("home-solo")) {
+                Text("Mode solo : aperçu et test sans 2e téléphone")
+            }
         }
         if (onGallery != null) {
             OutlinedButton(onClick = onGallery, modifier = Modifier.fillMaxWidth().testTag("home-gallery")) {

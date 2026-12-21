@@ -15,7 +15,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.vals34.magic.MagicApplication
-import com.vals34.magic.ui.MainActivity
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -32,14 +31,18 @@ class RenderService : LifecycleService() {
         val engine = (application as MagicApplication).deps.engine
         promote(notification(0))
         lifecycleScope.launch {
-            launch {
+            val watcher = launch {
                 engine.state.collectLatest { s ->
                     if (s is ShowState.Rendering) notify(notification((s.fraction * 100).toInt()))
                 }
             }
-            runCatching { engine.runPending() }.onFailure { Log.e(TAG, "rendu", it) }
-            ServiceCompat.stopForeground(this@RenderService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
+            try {
+                runCatching { engine.runPending() }.onFailure { Log.e(TAG, "rendu", it) }
+            } finally {
+                watcher.cancel()
+                ServiceCompat.stopForeground(this@RenderService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
         }
         return START_STICKY
     }

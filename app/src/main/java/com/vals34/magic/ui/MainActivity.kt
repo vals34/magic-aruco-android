@@ -48,6 +48,10 @@ import com.vals34.magic.MagicDeps
 import com.vals34.magic.data.Role
 import com.vals34.magic.device.OemBackgroundHelper
 import com.vals34.magic.link.ReceiverStatus
+import com.vals34.magic.link.SlotContent
+import com.vals34.magic.show.SoloPreview
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.vals34.magic.sheet.MarkerSheetPdf
 import com.vals34.magic.ui.emitter.EmitterConnectScreen
 import com.vals34.magic.ui.emitter.EmitterInputScreen
@@ -179,8 +183,15 @@ fun MagicApp(deps: MagicDeps, entry: Entry = Entry.OPERATOR) {
                 val vm = setupVm(deps)
                 val ui by vm.ui.collectAsStateWithLifecycle()
                 val faces = rememberCardFaces()
-                SlotsScreen(ui.slots, (ui.analysis as? com.vals34.magic.ui.receiver.AnalysisUi.Done)?.summary, bitsOrNull(deps), faces,
-                    vm::updateSlot) { nav.popBackStack() }
+                SlotsScreen(
+                    ui.slots,
+                    (ui.analysis as? com.vals34.magic.ui.receiver.AnalysisUi.Done)?.summary,
+                    bitsOrNull(deps),
+                    faces,
+                    vm::updateSlot,
+                    onBack = { nav.popBackStack() },
+                    onSolo = { nav.navigate(Routes.MANUAL) },
+                )
             }
             composable(Routes.SHOW) { ShowRoute(deps, onManualTest = { nav.navigate(Routes.MANUAL) }) { nav.popBackStack() } }
             composable(Routes.SETTINGS) {
@@ -202,15 +213,43 @@ fun MagicApp(deps: MagicDeps, entry: Entry = Entry.OPERATOR) {
                 )
             }
             composable(Routes.MANUAL) {
+                val vm = setupVm(deps)
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                val initial = remember(ui.slots) {
+                    ui.slots.filter { it.enabled && it.defaultValue.isNotBlank() }
+                        .associate { it.slot to SlotContent(it.slot, it.type, it.defaultValue) }
+                }
                 ManualTestScreen(
                     onApply = { p ->
                         deps.engine.submit(p)
                         nav.navigate(Routes.SHOW) { popUpTo(Routes.RECEIVER) }
                     },
                     onBack = { nav.popBackStack() },
+                    hasBaseVideo = ui.hasBaseVideo,
+                    hasAnalysis = ui.analysis is com.vals34.magic.ui.receiver.AnalysisUi.Done,
+                    initialContents = initial,
+                    onPreview = { p -> withContext(Dispatchers.Default) { SoloPreview.renderPreview(deps.store, deps.overlays, p) } },
+                    onApplyForGallery = { p ->
+                        deps.engine.submit(p)
+                        nav.navigate(Routes.GALLERY) { popUpTo(Routes.RECEIVER) }
+                    },
+                    onPickVideo = { nav.navigate(Routes.VIDEO) },
+                    onAnalyze = {
+                        vm.analyze()
+                        nav.navigate(Routes.ANALYSIS)
+                    },
                 )
             }
-            composable(Routes.EMITTER) { EmitterRoute(deps, dim) { nav.navigate(Routes.SETTINGS) } }
+            composable(Routes.EMITTER) {
+                EmitterRoute(
+                    deps, dim,
+                    onSettings = { nav.navigate(Routes.SETTINGS) },
+                    onSolo = {
+                        deps.settings.update { it.copy(role = Role.RECEIVER) }
+                        nav.navigate(Routes.MANUAL) { popUpTo(0) { inclusive = true } }
+                    },
+                )
+            }
         }
     }
 }
@@ -326,7 +365,7 @@ private fun ShowRoute(deps: MagicDeps, onManualTest: () -> Unit, onExit: () -> U
 }
 
 @Composable
-private fun EmitterRoute(deps: MagicDeps, dim: Boolean, onSettings: () -> Unit) {
+private fun EmitterRoute(deps: MagicDeps, dim: Boolean, onSettings: () -> Unit, onSolo: (() -> Unit)? = null) {
     val vm: EmitterViewModel = viewModel(
         viewModelStoreOwner = LocalActivity.current as ComponentActivity,
         factory = viewModelFactory { initializer { EmitterViewModel(deps) } },
@@ -344,7 +383,7 @@ private fun EmitterRoute(deps: MagicDeps, dim: Boolean, onSettings: () -> Unit) 
                         .setBeepEnabled(false).setOrientationLocked(false),
                 )
             },
-            onCode = vm::connectCode, onSettings = onSettings,
+            onCode = vm::connectCode, onSettings = onSettings, onSolo = onSolo,
         )
     } else {
         EmitterInputScreen(
