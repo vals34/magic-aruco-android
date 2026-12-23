@@ -340,6 +340,23 @@ fun EmptyState(
 |                                      |
 |                 [ ]                  |
 |           Aucune vidéo               |
+|     Ajoutez une vidéo à la liste     |
+|             [ Ajouter ]              |
++--------------------------------------+
+```
+
+**Dimensions :** icône 24, titre `T.titleMedium`, description `T.bodyMedium`, espaces 8, marges verticales 32, action minimale 48 × 48.
+
+**Couleurs :** fond `C.surface`, titre `C.onSurface`, description `C.onSurfaceVariant`, icône selon le contexte (`S.info` par défaut), action `C.primary`.
+
+**États :** contenu purement informatif ; chargement, succès et erreur limités à l'action via `actionState` ; sans action disponible, masquer le bouton.
+
+**Accessibilité :** groupe de lecture « Aucune vidéo, ajoutez une vidéo à la liste ». Action « Ajouter », cible 48. Ne pas dupliquer les textes visibles dans la description d'accessibilité.
+
+**Usage :** employer pour toute ressource vide (`Operator` comme `Dim`). Proposer une seule action explicite. En cas d'erreur plutôt que de vide, préférer `StatusBanner` ou `CheckRow`.
+
+---
+
 ## 8. StepHeader
 
 **Rôle :** situer l'utilisateur dans la préparation guidée.
@@ -492,8 +509,8 @@ fun ProgressStrip(
 ```kotlin
 @Composable
 fun OperatorCardTile(
-    rank: String,
-    suit: CardSuit,
+    rank: CardRank,
+    suit: Suit,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -523,14 +540,14 @@ fun OperatorCardTile(
 
 ## 13. ModeSwitch
 
-**Rôle :** choisir le type de valeur à saisir.
+**Rôle :** choisir le type de valeur à saisir parmi les modes proposés (`ModeOption` : `id` et `label`).
 
 ```kotlin
 @Composable
 fun ModeSwitch(
-    modes: List<InputMode>,
-    selected: InputMode,
-    onSelect: (InputMode) -> Unit,
+    modes: List<ModeOption>,
+    selected: ModeOption,
+    onSelect: (ModeOption) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 )
