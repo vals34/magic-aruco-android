@@ -131,6 +131,16 @@ class ShowEngine(
     }
 
     /**
+     * Fait échouer la prédiction en attente avec [message] (revue PR #9 : le repli coroutine et
+     * le service de premier plan remontent l'erreur du rendu à l'écran au lieu de la seul-loguer,
+     * ce qui laissait l'état bloqué sur Rendering). Sans id identifiable, ne fait rien.
+     */
+    fun failPending(message: String) {
+        val id = store.loadPending()?.id ?: (state.value as? ShowState.Rendering)?.predictionId ?: return
+        failIfPending(id) { message }
+    }
+
+    /**
      * Rend [prediction] dans un fichier d'étape PROPRE à son id (`result-<id>.part.mp4`) : le
      * renderer n'écrit jamais result.mp4 directement. Chaque écriture d'état/fichier n'a lieu
      * que si la prédiction est toujours en attente ; le COMMIT (publication vers result.mp4,
@@ -153,36 +163,45 @@ class ShowEngine(
         }
         if (!proceed) return
         var committed = false
-        renderer.render(request).collect { p ->
-            when (p) {
-                is RenderProgress.Running ->
-                    stateIfPending(id) { _state.value = ShowState.Rendering(id, p.fraction.coerceIn(0f, 1f)) }
-                is RenderProgress.Done ->
-                    if (isPending(id)) {
-                        synchronized(commitLock) {
-                            // Révérification SOUS verrou : entre l'isPending et le commit, un
-                            // submit(B) concurrent aurait pu prendre la file — B ne doit jamais
-                            // être avalé par le clearPending de A (revue 2 PR #9).
-                            if (store.loadPending()?.id != id) return@synchronized
-                            val target = store.resultVideo
-                            if (p.output.canonicalPath != target.canonicalPath) {
-                                // Renommage (instantané, atomique même dossier) si possible, copie
-                                // en repli : le verrou commitLock ne doit jamais contenir d'I/O lourde.
-                                if (!p.output.renameTo(target)) {
-                                    p.output.copyTo(target, overwrite = true)
-                                    p.output.delete()
+        // Exception du renderer (décodeur, Media3…) : remonter l'erreur à l'écran via Failed
+        // au lieu de laisser l'état bloqué sur Rendering (revue PR #9).
+        try {
+            renderer.render(request).collect { p ->
+                when (p) {
+                    is RenderProgress.Running ->
+                        stateIfPending(id) { _state.value = ShowState.Rendering(id, p.fraction.coerceIn(0f, 1f)) }
+                    is RenderProgress.Done ->
+                        if (isPending(id)) {
+                            synchronized(commitLock) {
+                                // Révérification SOUS verrou : entre l'isPending et le commit, un
+                                // submit(B) concurrent aurait pu prendre la file — B ne doit jamais
+                                // être avalé par le clearPending de A (revue 2 PR #9).
+                                if (store.loadPending()?.id != id) return@synchronized
+                                val target = store.resultVideo
+                                if (p.output.canonicalPath != target.canonicalPath) {
+                                    // Renommage (instantané, atomique même dossier) si possible, copie
+                                    // en repli : le verrou commitLock ne doit jamais contenir d'I/O lourde.
+                                    if (!p.output.renameTo(target)) {
+                                        p.output.copyTo(target, overwrite = true)
+                                        p.output.delete()
+                                    }
                                 }
+                                store.markResult(id)
+                                store.clearPending()
+                                _state.value = ShowState.Ready(id, target)
+                                lastRenderMs = clock() - started
+                                committed = true
                             }
-                            store.markResult(id)
-                            store.clearPending()
-                            _state.value = ShowState.Ready(id, target)
-                            lastRenderMs = clock() - started
-                            committed = true
                         }
-                    }
-                is RenderProgress.Failed ->
-                    failIfPending(id) { p.error.message ?: p.error.javaClass.simpleName }
+                    is RenderProgress.Failed ->
+                        failIfPending(id) { p.error.message ?: p.error.javaClass.simpleName }
+                }
             }
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e // annulation : ne pas masquer
+            failIfPending(id) { e.message ?: e.javaClass.simpleName }
+            if (!committed) runCatching { request.output.delete() } // pas de résidu d'étape
+            return
         }
         if (!committed) runCatching { request.output.delete() } // étape périmée ou échec : pas de résidu
         val stalled = _state.value

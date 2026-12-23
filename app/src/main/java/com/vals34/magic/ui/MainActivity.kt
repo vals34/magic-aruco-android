@@ -193,7 +193,7 @@ fun MagicApp(deps: MagicDeps, entry: Entry = Entry.OPERATOR) {
                     onSolo = { nav.navigate(Routes.MANUAL) },
                 )
             }
-            composable(Routes.SHOW) { ShowRoute(deps, onManualTest = { nav.navigate(Routes.MANUAL) }) { nav.popBackStack() } }
+            composable(Routes.SHOW) { ShowRoute(deps, onManualTest = { nav.navigate(Routes.MANUAL) }) { if (!nav.popBackStack()) nav.goHome(Role.RECEIVER) } }
             composable(Routes.SETTINGS) {
                 val ctx = LocalContext.current
                 val setup = setupVm(deps)
@@ -224,7 +224,9 @@ fun MagicApp(deps: MagicDeps, entry: Entry = Entry.OPERATOR) {
                         deps.engine.submit(p)
                         nav.navigate(Routes.SHOW) { popUpTo(Routes.RECEIVER) }
                     },
-                    onBack = { nav.popBackStack() },
+                    // Retour robuste : si la pile ne contient rien à dépiler (mode solo depuis
+                    // l'émetteur, ou SHOW atteint directement), on retombe sur l'accueil du rôle.
+                    onBack = { if (!nav.popBackStack()) nav.goHome(settings.role ?: Role.RECEIVER) },
                     hasBaseVideo = ui.hasBaseVideo,
                     hasAnalysis = ui.analysis is com.vals34.magic.ui.receiver.AnalysisUi.Done,
                     initialContents = initial,
@@ -245,8 +247,11 @@ fun MagicApp(deps: MagicDeps, entry: Entry = Entry.OPERATOR) {
                     deps, dim,
                     onSettings = { nav.navigate(Routes.SETTINGS) },
                     onSolo = {
+                        // Pile : RECEIVER puis MANUAL — le retour de MANUAL retombe sur l'accueil
+                        // Récepteur au lieu d'un écran blanc (pile vide avec popUpTo(0) seul).
                         deps.settings.update { it.copy(role = Role.RECEIVER) }
-                        nav.navigate(Routes.MANUAL) { popUpTo(0) { inclusive = true } }
+                        nav.navigate(Routes.RECEIVER) { popUpTo(0) { inclusive = true } }
+                        nav.navigate(Routes.MANUAL)
                     },
                 )
             }
@@ -301,6 +306,7 @@ private fun ReceiverHomeRoute(deps: MagicDeps, nav: NavHostController) {
         onSlots = { nav.navigate(Routes.SLOTS) },
         onShow = { nav.navigate(Routes.SHOW) },
         onSettings = { nav.navigate(Routes.SETTINGS) },
+        onSolo = { nav.navigate(Routes.MANUAL) },
         onGallery = {
             if (!nav.popBackStack(Routes.GALLERY, inclusive = false)) nav.navigate(Routes.GALLERY) { popUpTo(Routes.RECEIVER) { inclusive = true } }
         },

@@ -77,7 +77,10 @@ class AndroidDeps(
         runCatching { RenderService.start(context) }.onFailure { e ->
             Log.w(TAG, "RenderService bloqué en arrière-plan, repli coroutine", e)
             appScope.launch {
-                runCatching { engine.runPending() }.onFailure { Log.e(TAG, "rendu (repli)", it) }
+                runCatching { engine.runPending() }.onFailure {
+                    Log.e(TAG, "rendu (repli)", it)
+                    engine.failPending(it.message ?: it.javaClass.simpleName)
+                }
             }
         }
     }
