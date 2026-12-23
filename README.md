@@ -56,13 +56,22 @@ Secours SMS : le récepteur accepte aussi une prédiction par SMS signé avec la
 
 Téléchargez l'APK depuis la [page des releases](https://github.com/vals34/magic-aruco-android/releases) :
 
-- `magic-aruco-0.6.0-arm64-v8a.apk` : la plupart des téléphones récents ;
-- `magic-aruco-0.6.0-armeabi-v7a.apk` : anciens téléphones 32 bits ;
-- `magic-aruco-0.6.0-universal.apk` : fonctionne partout (plus lourd).
-
-**Important : si la version 0.5.1 est installée, désinstallez-la d'abord.** La 0.6.0 est signée avec une nouvelle clé, et Android refuse la mise à jour par-dessus une signature différente.
+- `magic-aruco-<version>-arm64-v8a.apk` : la plupart des téléphones récents (64 bits) ;
+- `magic-aruco-<version>-armeabi-v7a.apk` : uniquement les anciens téléphones 32 bits.
 
 Android 8.0 (API 26) minimum. L'appli fonctionne sans les services Google Play.
+
+### Dépannage : « App not installed » / échec d'installation
+
+- **Ancienne version ou build de développement déjà installé** : depuis la 0.6.0, les APK de release sont signés avec une clé de release (CN=vals34) ; la 0.5.1 (et tout build `assembleDebug`) est signée en debug avec une autre clé. Android refuse alors la mise à jour avec le code `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (« signatures do not match previously installed version »). Il faut désinstaller l'ancienne application (les données locales sont perdues, l'appairage est à refaire), puis installer le nouvel APK :
+
+  ```
+  adb uninstall com.vals34.magic
+  adb install magic-aruco-<version>-arm64-v8a.apk     # ex. 0.7.0
+  ```
+
+- **Téléphone 64 bits uniquement** (sans support 32 bits, par exemple Pixel 7 et suivants) : l'APK `armeabi-v7a` est refusé avec `INSTALL_FAILED_NO_MATCHING_ABIS` ; utilisez `arm64-v8a`.
+- Le gestionnaire de fichiers d'Android n'affiche généralement qu'un message générique ; pour obtenir le code exact d'un échec, lancez `adb install -r magic-aruco-<version>-arm64-v8a.apk` (débogage USB activé).
 
 ## Développement
 
