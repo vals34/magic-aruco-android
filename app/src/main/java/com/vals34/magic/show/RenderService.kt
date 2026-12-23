@@ -28,17 +28,20 @@ import kotlinx.coroutines.launch
  * Un seul job de rendu à la fois (revue PR #9) : un onStartCommand supplémentaire
  * pendant qu'un rendu est actif se contente de mémoriser le dernier startId — il ne
  * lance ni un second job ni un arrêt, qui tueraient le rendu en cours. Seul le job
- * actif appelle stopForeground puis stopSelf(lastStartId).
+ * actif appelle stopForeground puis stopSelf(lastStartId). La notification publiée est
+ * CONSERVÉE entre les démarrages (revue 2) : promote() réutilise la dernière valeur
+ * plutôt que de la « remettre à zéro » à chaque onStartCommand.
  */
 class RenderService : LifecycleService() {
 
     private var renderJob: Job? = null
     private var lastStartId: Int = 0
+    private var lastNotification: Notification? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         val engine = (application as MagicApplication).deps.engine
-        promote(notification(0))
+        promote(lastNotification ?: notification(0).also { lastNotification = it })
         lastStartId = startId
         val job = renderJob
         if (job != null && job.isActive) {
@@ -55,6 +58,7 @@ class RenderService : LifecycleService() {
                 runCatching { engine.runPending() }.onFailure { Log.e(TAG, "rendu", it) }
             } finally {
                 watcher.cancel()
+                lastNotification = null
                 ServiceCompat.stopForeground(this@RenderService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf(lastStartId)
             }
@@ -74,6 +78,7 @@ class RenderService : LifecycleService() {
     }
 
     private fun notify(n: Notification) {
+        lastNotification = n // conserve la dernière valeur (revue 2 PR #9)
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, n) }
     }
 

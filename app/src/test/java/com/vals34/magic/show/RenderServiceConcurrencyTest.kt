@@ -68,7 +68,7 @@ class RenderServiceConcurrencyTest {
         assertFalse(shadow.isStoppedBySelf)
 
         controller.startCommand(0, 2) // 2e appel PENDANT le rendu actif
-        until { true } // laisse les dispatch eventuals s'exécuter
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() // laisse passer les dispatch eventuals
         assertFalse("le service ne doit pas être arrêté pendant un rendu", shadow.isStoppedBySelf)
         assertEquals(1, d.fakeRenderer.requests.size) // aucun second rendu
         assertTrue("le rendu en cours doit survivre", d.engine.state.value is ShowState.Rendering)

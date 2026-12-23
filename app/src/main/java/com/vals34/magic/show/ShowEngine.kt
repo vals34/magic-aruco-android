@@ -13,12 +13,9 @@ import com.vals34.magic.render.RenderProgress
 import com.vals34.magic.render.RenderRequest
 import com.vals34.magic.render.SlotOverlaySpec
 import com.vals34.magic.vision.TrackData
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.io.File
 
 sealed interface ShowState {
@@ -54,6 +51,14 @@ class ShowEngine(
     val state: StateFlow<ShowState> = _state
     private val mutex = Mutex()
 
+    /**
+     * Verrou des mutations file/résultat (revue 2 PR #9) : sérialise le commit d'un rendu
+     * (vérification de la file -> publication -> markResult -> clearPending -> état) face aux
+     * submit()/retry()/reset() concurrents. Ainsi une arrivée de B ne peut pas être avalée par
+     * le clearPending de A (ni inversement). Ne tenir ce verrou que sur des opérations locales.
+     */
+    private val commitLock = Any()
+
     /** Au démarrage de l'appli : reprend une prédiction en attente ou réaffiche le dernier résultat. */
     fun restore() {
         val pending = store.loadPending()
@@ -67,87 +72,143 @@ class ShowEngine(
         _state.value = if (id != null && file != null) ShowState.Ready(id, file) else ShowState.Waiting
     }
 
+    /**
+     * Soumission d'une prédiction. Décision + mutations (savePending/clearResult/état) se font
+     * sous [commitLock] : un commit de rendu en cours ne peut jamais avaler une prédiction
+     * fraîchement soumise (revue 2 PR #9). [launcher] est appelé HORS verrou.
+     */
     fun submit(prediction: Prediction) {
-        val current = _state.value
-        if (current is ShowState.Rendering && current.predictionId == prediction.id) return
-        val existing = store.resultFor(prediction.id)
-        if (existing != null && store.loadPending() == null) {
-            _state.value = ShowState.Ready(prediction.id, existing)
-            return
+        val launch = synchronized(commitLock) {
+            val current = _state.value
+            if (current is ShowState.Rendering && current.predictionId == prediction.id) {
+                false // même id déjà en cours de rendu : rien à faire
+            } else {
+                val existing = store.resultFor(prediction.id)
+                if (existing != null && store.loadPending() == null) {
+                    _state.value = ShowState.Ready(prediction.id, existing)
+                    false // déjà rendu : on l'affiche, on ne relance pas
+                } else {
+                    store.savePending(prediction)
+                    store.clearResult()
+                    _state.value = ShowState.Rendering(prediction.id, 0f)
+                    true
+                }
+            }
         }
-        store.savePending(prediction)
-        store.clearResult()
-        _state.value = ShowState.Rendering(prediction.id, 0f)
-        launcher()
+        if (launch) launcher()
     }
 
     /**
-     * Exécute le rendu de la prédiction persistée. Appels concurrents ignorés (un seul rendu).
-     * Toute transition d'état (Running/Done/Failed, y compris l'échec de buildRequest) n'est
-     * appliquée que si la prédiction est TOUJOURS celle en attente : si une nouvelle prédiction
-     * arrive pendant un rendu, le résultat de l'ancienne est entièrement ignoré (ni copie, ni
-     * markResult, ni clearPending, ni changement d'état) et la boucle reprend avec la dernière
-     * prédiction en attente. Un id en échec n'est jamais relancé en boucle. Après unlock, la
-     * file est revérifiée pour couvrir une arrivée concurrente survenue pendant le rendu.
+     * Exécute les rendus en attente. Un seul rendu à la fois ([mutex]) ; chaque transition
+     * d'état n'est appliquée que si la prédiction est TOUJOURS celle en attente (voir
+     * [renderOnce]). La file est revérifiée APRÈS unlock, DANS LE MÊME contexte : si une
+     * prédiction différente de la dernière traitée [last] est arrivée entre-temps (soumission
+     * concurrente dont le launcher a heurté le mutex, ou arrivée pendant le commit), elle est
+     * traitée ici — sinon elle serait orpheline. Pas de changement de dispatcher : le rendu
+     * peut exiger le thread appelant. Si [mutex] est déjà détenu par un autre appel, on sort
+     * sans rien arrêter — ce job bouclera de son côté. Un id en échec n'est jamais relancé en
+     * boucle (sa prédiction reste en file, mais [last] y est égal → sortie).
      */
     suspend fun runPending() {
-        if (!mutex.tryLock()) return
-        var lastAttempted: String? = null
-        try {
-            var prediction = store.loadPending()
-            while (prediction != null) {
-                lastAttempted = prediction.id
-                renderOnce(prediction)
-                val next = store.loadPending()
-                if (next == null || next.id == prediction.id) break
-                prediction = next
+        var last: String? = null
+        while (true) {
+            if (!mutex.tryLock()) return
+            try {
+                var prediction = store.loadPending()
+                while (prediction != null) {
+                    last = prediction.id
+                    renderOnce(prediction)
+                    val next = store.loadPending()
+                    if (next == null || next.id == prediction.id) break
+                    prediction = next
+                }
+            } finally {
+                mutex.unlock()
             }
-        } finally {
-            mutex.unlock()
-        }
-        // Revérifier la file après unlock : une prédiction soumise pendant notre rendu (dont le
-        // launcher a heurté le mutex) serait sinon perdue. Repli sur Dispatchers.Default.
-        val leftover = store.loadPending()
-        if (leftover != null && leftover.id != lastAttempted) {
-            withContext(Dispatchers.Default) { runPending() }
+            val left = store.loadPending()
+            if (left == null || left.id == last) return
         }
     }
 
-    /** Rend [prediction] ; chaque écriture d'état/fichier n'a lieu que si elle est toujours en attente. */
+    /**
+     * Rend [prediction] dans un fichier d'étape PROPRE à son id (`result-<id>.part.mp4`) : le
+     * renderer n'écrit jamais result.mp4 directement. Chaque écriture d'état/fichier n'a lieu
+     * que si la prédiction est toujours en attente ; le COMMIT (publication vers result.mp4,
+     * markResult, clearPending, état Ready) est atomique sous [commitLock] face à submit().
+     */
     private suspend fun renderOnce(prediction: Prediction) {
         val id = prediction.id
         val started = clock()
         val outcome = runCatching { buildRequest(prediction) }
         val request = outcome.getOrNull()
         if (request == null) {
-            if (isPending(id)) fail(id, outcome.exceptionOrNull()?.message ?: "Préparation du rendu impossible")
+            failIfPending(id) { outcome.exceptionOrNull()?.message ?: "Préparation du rendu impossible" }
             return
         }
         if (!isPending(id)) return
-        _state.value = ShowState.Rendering(id, 0f)
+        var proceed = false
+        stateIfPending(id) {
+            _state.value = ShowState.Rendering(id, 0f)
+            proceed = true
+        }
+        if (!proceed) return
+        var committed = false
         renderer.render(request).collect { p ->
             when (p) {
                 is RenderProgress.Running ->
-                    if (isPending(id)) _state.value = ShowState.Rendering(id, p.fraction.coerceIn(0f, 1f))
+                    stateIfPending(id) { _state.value = ShowState.Rendering(id, p.fraction.coerceIn(0f, 1f)) }
                 is RenderProgress.Done ->
                     if (isPending(id)) {
-                        if (p.output.canonicalPath != store.resultVideo.canonicalPath) p.output.copyTo(store.resultVideo, overwrite = true)
-                        store.markResult(id)
-                        store.clearPending()
-                        _state.value = ShowState.Ready(id, store.resultVideo)
-                        lastRenderMs = clock() - started
+                        synchronized(commitLock) {
+                            // Révérification SOUS verrou : entre l'isPending et le commit, un
+                            // submit(B) concurrent aurait pu prendre la file — B ne doit jamais
+                            // être avalé par le clearPending de A (revue 2 PR #9).
+                            if (store.loadPending()?.id != id) return@synchronized
+                            val target = store.resultVideo
+                            if (p.output.canonicalPath != target.canonicalPath) {
+                                // Renommage (instantané, atomique même dossier) si possible, copie
+                                // en repli : le verrou commitLock ne doit jamais contenir d'I/O lourde.
+                                if (!p.output.renameTo(target)) {
+                                    p.output.copyTo(target, overwrite = true)
+                                    p.output.delete()
+                                }
+                            }
+                            store.markResult(id)
+                            store.clearPending()
+                            _state.value = ShowState.Ready(id, target)
+                            lastRenderMs = clock() - started
+                            committed = true
+                        }
                     }
                 is RenderProgress.Failed ->
-                    if (isPending(id)) fail(id, p.error.message ?: p.error.javaClass.simpleName)
+                    failIfPending(id) { p.error.message ?: p.error.javaClass.simpleName }
             }
         }
+        if (!committed) runCatching { request.output.delete() } // étape périmée ou échec : pas de résidu
         val stalled = _state.value
         if (stalled is ShowState.Rendering && stalled.predictionId == id && isPending(id)) {
-            fail(id, "Le rendu s'est arrêté sans résultat")
+            failIfPending(id) { "Le rendu s'est arrêté sans résultat" }
         }
     }
 
     private fun isPending(id: String): Boolean = store.loadPending()?.id == id
+
+    /**
+     * Transition d'état PROTÉGÉE (revue 2 PR #9) : check-and-set atomique sous [commitLock]
+     * face à submit()/retry()/reset() — un résultat périmé (A) ne peut pas écraser l'état
+     * d'une prédiction plus récente (B) arrivée entre la vérification et l'écriture.
+     * Bloc non suspendable : uniquement des opérations locales rapides.
+     */
+    private fun stateIfPending(id: String, block: () -> Unit) {
+        synchronized(commitLock) {
+            if (isPending(id)) block()
+        }
+    }
+
+    /** Échec seulement si [id] est toujours en attente — pending.json est CONSERVÉ (retry possible). */
+    private fun failIfPending(id: String, message: () -> String) {
+        stateIfPending(id) { _state.value = ShowState.Failed(id, message()) }
+    }
 
     /** Diagnostic : dessine les coins suivis dans la vidéo rendue (réglage « Diagnostic »). */
     var debugCorners: () -> Boolean = { false }
@@ -156,20 +217,20 @@ class ShowEngine(
         private set
 
     fun reset() {
-        store.clearPending()
-        store.clearResult()
-        _state.value = ShowState.Waiting
-    }
-
-    private fun fail(id: String?, message: String) {
-        // On garde pending.json : l'utilisateur peut relancer (ou l'émetteur renvoyer).
-        _state.value = ShowState.Failed(id, message)
+        synchronized(commitLock) {
+            store.clearPending()
+            store.clearResult()
+            _state.value = ShowState.Waiting
+        }
     }
 
     fun retry() {
-        val pending = store.loadPending() ?: return
-        _state.value = ShowState.Rendering(pending.id, 0f)
-        launcher()
+        val launch = synchronized(commitLock) {
+            val pending = store.loadPending() ?: return@synchronized false
+            _state.value = ShowState.Rendering(pending.id, 0f)
+            true
+        }
+        if (launch) launcher()
     }
 
     internal fun buildRequest(prediction: Prediction): RenderRequest {
@@ -182,9 +243,19 @@ class ShowEngine(
         }
         require(specs.isNotEmpty()) { "Aucun slot à remplir" }
         return RenderRequest(
-            Uri.fromFile(store.baseVideo), track, specs, File(store.dir, "result.part.mp4"),
+            Uri.fromFile(store.baseVideo), track, specs, stagingFile(prediction.id),
             eraseUnassigned = true, debug = debugCorners(),
         )
+    }
+
+    /**
+     * Fichier d'étape PROPRE à la prédiction (revue 2 PR #9) : deux rendus successives ou un
+     * rendu périmé n'écrivent jamais le même fichier, et result.mp4 n'est publié que par le
+     * commit. Les ids sont validés en amont ([A-Za-z0-9_-]{1,32}) ; filtrage défensif quand même.
+     */
+    private fun stagingFile(id: String): File {
+        val safe = id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifEmpty { "pred" }
+        return File(store.dir, "result-$safe.part.mp4")
     }
 
     private fun bitmapFor(type: ContentType, value: String): Bitmap = when (type) {
@@ -213,23 +284,24 @@ class ShowEngine(
         }
 
         /**
-         * Contenu final de chaque emplacement (revue PR #9) : TOUTES les valeurs envoyées par
+         * Contenu final de chaque emplacement (revues PR #9) : TOUTES les valeurs envoyées par
          * l'émetteur sont d'abord incluses — y compris celles visant un emplacement désactivé ou
          * inconnu, qui ne doivent jamais être perdues — puis complétées par les valeurs par
-         * défaut des emplacements actifs non envoyés. Les valeurs vides sont ignorées des deux côtés.
+         * défaut des emplacements actifs non envoyés. Un même emplacement envoyé plusieurs fois
+         * ne garde que SA DERNIÈRE valeur (revue 2). Les valeurs vides sont ignorées des deux côtés.
          */
         fun resolveSlots(slots: List<SlotConfig>, prediction: Prediction): List<Triple<SlotConfig, ContentType, String>> {
             val bySlot = slots.associateBy { it.slot }
-            val sent = prediction.slots.mapNotNull { content ->
+            // LinkedHashMap : position de première occurrence, DERNIÈRE valeur envoyée gagnante.
+            val sentByName = LinkedHashMap<Int, Triple<SlotConfig, ContentType, String>>()
+            prediction.slots.forEach { content ->
                 val value = content.value.trim()
-                if (value.isEmpty()) null
-                else Triple(
-                    bySlot[content.slot] ?: SlotConfig(slot = content.slot, markerId = content.slot, enabled = true),
-                    content.type,
-                    value,
-                )
+                if (value.isEmpty()) return@forEach
+                val cfg = bySlot[content.slot] ?: SlotConfig(slot = content.slot, markerId = content.slot, enabled = true)
+                sentByName[content.slot] = Triple(cfg, content.type, value)
             }
-            val sentSlots = sent.map { it.first.slot }.toSet()
+            val sent = sentByName.values.toList()
+            val sentSlots = sentByName.keys
             val defaults = slots.filter { it.enabled && it.slot !in sentSlots && it.defaultValue.isNotBlank() }
                 .map { Triple(it, it.type, it.defaultValue) }
             return sent + defaults
