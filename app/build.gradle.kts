@@ -16,6 +16,27 @@ val robolectric = "4.14.1"
 val roborazzi = "1.40.1"
 val androidxTestCore = "1.6.1"
 
+// Robolectric télécharge ses jars android-all au moment du test via son propre fetcher HTTP,
+// hors du cache Gradle, et reçoit parfois des HTTP 429 de Maven Central en CI. On résout ces
+// artefacts avec Gradle, on les copie dans build/ et on force Robolectric en mode hors-ligne :
+// les tests unitaires ne dépendent plus d'un accès réseau au runtime.
+val robolectricAndroidAllSdk34 = configurations.create("robolectricAndroidAllSdk34") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+}
+val robolectricAndroidAllSdk35 = configurations.create("robolectricAndroidAllSdk35") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+}
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+val syncRobolectricDeps = tasks.register<Sync>("syncRobolectricDeps") {
+    from(robolectricAndroidAllSdk34)
+    from(robolectricAndroidAllSdk35)
+    into(robolectricDepsDir)
+}
+
 android {
     namespace = "com.vals34.magic"
     compileSdk = 35
@@ -118,6 +139,9 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            it.dependsOn(syncRobolectricDeps)
+            it.systemProperty("robolectric.offline", "true")
+            it.systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.absolutePath)
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             // Captures d'écran Roborazzi (Robolectric) de chaque écran.
             it.systemProperty("roborazzi.test.record", "true")
@@ -185,6 +209,10 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation("org.robolectric:robolectric:$robolectric")
+    // Jars android-all préchargés pour Robolectric hors-ligne (SDK 34 et 35). Configurations
+    // séparées : dans une même configuration, Gradle ne garderait que la version la plus haute.
+    robolectricAndroidAllSdk34("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricAndroidAllSdk35("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     testImplementation("androidx.test:core:$androidxTestCore")
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(platform("androidx.compose:compose-bom:$composeBom"))
