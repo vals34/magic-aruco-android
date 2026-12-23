@@ -13,11 +13,12 @@ data class PreflightInput(
     /** Note réelle de l'analyse ([Grade]) si disponible ; sinon [trackQualityOk] fait foi. */
     val trackGrade: Grade? = null,
     val freeBytes: Long = 0,
-    val batteryPercent: Int = 100,
+    val batteryPercent: Int = 0,
     val charging: Boolean = false,
-    val batteryOptimized: Boolean = true,
+    /** true = l'appli est exemptée d'optimisation batterie (rien à signaler) ; false = le système peut la brider. */
+    val ignoresBatteryOptimizations: Boolean = false,
     val pinIsDefault: Boolean = true,
-    val linkPaired: Boolean = true,
+    val linkPaired: Boolean = false,
 )
 
 /** Un point de vérification tel qu'affiché à l'utilisateur. */
@@ -110,8 +111,8 @@ object PreflightRules {
             else -> PreflightCheck("battery", "Batterie", "Batterie suffisante.", CheckLevel.OK)
         }
 
-        // 5. Optimisation batterie (le système peut mettre l'appli en pause)
-        checks += if (input.batteryOptimized) {
+        // 5. Optimisation batterie : si l'appli n'est PAS exemptée, le système peut la mettre en pause
+        checks += if (input.ignoresBatteryOptimizations) {
             PreflightCheck("battery_optim", "Sommeil du téléphone", "Rien à signaler.", CheckLevel.OK)
         } else {
             PreflightCheck(

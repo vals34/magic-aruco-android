@@ -86,7 +86,7 @@ class AtomicOutputTest {
             AtomicOutput.write(target, minFreeBytes = Long.MAX_VALUE / 2) { it.writeText("jamais atteint") }
             fail("IOException espace insuffisant attendue")
         } catch (e: IOException) {
-            assertTrue(e.message!!.contains("Espace insuffisant"))
+            assertTrue(e.message!!.contains("Pas assez de place"))
         }
         assertEquals("ANCIENNE", target.readText())
         assertFalse(AtomicOutput.tempFileFor(target).exists())
@@ -117,28 +117,28 @@ class AtomicOutputTest {
     }
 
     @Test
-    fun write_emptyContentBlock_stillRenamesAndCreatesEmptyTarget() {
+    fun write_emptyContent_isRefusedAndKeepsOldTarget() {
         val target = File(tmp.root, "vide.bin")
-        // Le block doit produire le fichier ; un block qui n'écrit rien fait échouer le renommage.
-        val r = AtomicOutput.write(target, minFreeBytes = 0) { it.writeText("") }
-        assertEquals(Unit, r)
-        assertTrue(target.isFile)
-        assertEquals(0L, target.length())
-        assertFalse(AtomicOutput.tempFileFor(target).exists())
+        target.writeText("ANCIENNE")
+        try {
+            // Un .part vide ne doit jamais remplacer la cible : refus + nettoyage.
+            AtomicOutput.write(target, minFreeBytes = 0) { it.writeText("") }
+            fail("IOException attendue pour contenu vide")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("vide"))
+        }
+        assertEquals("ANCIENNE", target.readText()) // cible préservée intacte
+        assertFalse(AtomicOutput.tempFileFor(target).exists()) // .part supprimé
     }
 
     @Test
-    fun write_blockThatProducesNothing_failsRenameAndKeepsOldTarget() {
-        val target = File(tmp.root, "silencieux.bin")
-        target.writeText("ANCIENNE")
-        try {
-            AtomicOutput.write(target, minFreeBytes = 0) { /* ne crée rien */ }
-            fail("IOException attendue : aucun fichier produit par le block")
-        } catch (e: IOException) {
-            assertTrue(e.message!!.contains("renommage"))
-        }
-        assertEquals("ANCIENNE", target.readText()) // cible préservée
-        assertFalse(AtomicOutput.tempFileFor(target).exists()) // .part nettoyé
+    fun write_nonEmptyContent_stillRenamesAndCleansPart() {
+        val target = File(tmp.root, "nonvide.bin")
+        val r = AtomicOutput.write(target, minFreeBytes = 0) { it.writeText("x") }
+        assertEquals(Unit, r)
+        assertTrue(target.isFile)
+        assertEquals("x", target.readText())
+        assertFalse(AtomicOutput.tempFileFor(target).exists())
     }
 
     @Test

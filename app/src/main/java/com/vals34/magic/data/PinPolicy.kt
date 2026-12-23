@@ -49,7 +49,7 @@ object PinPolicy {
         return delay.coerceAtMost(MAX_LOCKOUT_MS)
     }
 
-    /** Étales restantes avant verrouillage (jamais négatif). */
+    /** Essais restants avant verrouillage : jamais négatif, jamais au-delà de [MAX_ATTEMPTS]. */
     fun remainingAttempts(failedAttempts: Int): Int =
         (MAX_ATTEMPTS - failedAttempts.coerceAtLeast(0)).coerceAtLeast(0)
 }

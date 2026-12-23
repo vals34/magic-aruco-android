@@ -38,7 +38,8 @@ object AtomicOutput {
      * cible existait déjà, elle conserve son ancien contenu intact.
      *
      * @return la valeur retournée par [block].
-     * @throws IOException si l'espace libre est insuffisant ou si le renommage échoue.
+     * @throws IOException si l'espace libre est insuffisant, si le block ne produit
+     *   aucun contenu (un .part vide est refusé), ou si le renommage échoue.
      */
     @Throws(IOException::class)
     fun <T> write(
@@ -50,7 +51,7 @@ object AtomicOutput {
         val dir = dest.parentFile ?: error("Fichier cible sans dossier : $dest")
         dir.mkdirs() // le dossier peut ne pas exister encore (ex. sous-dossier de résultat)
         if (!hasSpaceFor(dest, minFreeBytes)) {
-            throw IOException("Espace insuffisant pour écrire ${dest.name} (minimum requis : $minFreeBytes octets)")
+            throw IOException("Pas assez de place : libérez au moins ${minFreeBytes / (1024 * 1024)} Mo.")
         }
         val tmp = tempFileFor(dest)
         // Nettoyage défensif d'un .part résiduel d'une tentative précédente interrompue.
@@ -59,6 +60,10 @@ object AtomicOutput {
         }
         try {
             val result = block(tmp)
+            if (tmp.length() <= 0L) {
+                // Un .part vide ne doit jamais remplacer une cible existante : on refuse.
+                throw IOException("Fichier de sortie vide : ${dest.name} n'a pas été écrit")
+            }
             renameIntoPlace(tmp, dest)
             return result
         } catch (e: Throwable) {

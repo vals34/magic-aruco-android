@@ -62,7 +62,7 @@ class PinPolicyTest {
         assertEquals(0, PinPolicy.remainingAttempts(5))
         assertEquals(0, PinPolicy.remainingAttempts(6))
         assertEquals(0, PinPolicy.remainingAttempts(99))
-        assertEquals(5, PinPolicy.remainingAttempts(-1)) // valeur absurbe traitée comme 0 échec
+        assertEquals(5, PinPolicy.remainingAttempts(-1)) // valeur négative traitée comme 0 échec
     }
 
     @Test

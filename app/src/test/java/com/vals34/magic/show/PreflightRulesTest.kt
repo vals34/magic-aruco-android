@@ -18,7 +18,7 @@ class PreflightRulesTest {
         freeBytes = 10 * 1024 * mb,
         batteryPercent = 90,
         charging = false,
-        batteryOptimized = true,
+        ignoresBatteryOptimizations = true,
         pinIsDefault = false,
         linkPaired = true,
     )
@@ -106,8 +106,8 @@ class PreflightRulesTest {
     }
 
     @Test
-    fun batteryOptimizationActive_isWarnWithAction() {
-        val checks = PreflightRules.evaluate(allGood().copy(batteryOptimized = false))
+    fun notIgnoringBatteryOptimizations_isWarnWithAction() {
+        val checks = PreflightRules.evaluate(allGood().copy(ignoresBatteryOptimizations = false))
         val c = checkOf(checks, "battery_optim")
         assertEquals(CheckLevel.WARN, c.level)
         assertEquals("Ouvrir les réglages batterie", c.action)
@@ -142,20 +142,14 @@ class PreflightRulesTest {
                 freeBytes = 600 * mb, // WARN (< 2 Go)
                 batteryPercent = 30, // WARN
                 charging = false,
-                batteryOptimized = false, // WARN
+                ignoresBatteryOptimizations = false, // WARN
                 pinIsDefault = true, // WARN
                 linkPaired = false, // WARN
             ),
         )
         val levels = checks.map { it.level }
-        // Les FAIL avant les WARN, les WARN avant les OK (tri stable par gravité).
-        assertEquals(listOf(CheckLevel.FAIL, CheckLevel.WARN, CheckLevel.OK), levels.distinct())
-        // Chaque niveau forme un bloc contiguous dans l'ordre décroissant de gravité.
-        var seenLower = false
-        for (l in levels) {
-            if (l == CheckLevel.OK) seenLower = true
-            assertFalse("Un OK avant la fin des niveaux : $levels", seenLower && l != CheckLevel.OK)
-        }
+        // Ordre strictement décroissant de gravité : FAIL, puis WARN, puis OK (tri stable).
+        assertEquals(levels.sortedByDescending { it.ordinal }, levels)
         // Le premier point est bien bloquant.
         assertEquals(CheckLevel.FAIL, checks.first().level)
     }
