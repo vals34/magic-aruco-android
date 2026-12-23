@@ -13,10 +13,12 @@ import com.vals34.magic.render.RenderProgress
 import com.vals34.magic.render.RenderRequest
 import com.vals34.magic.render.SlotOverlaySpec
 import com.vals34.magic.vision.TrackData
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 
 sealed interface ShowState {
@@ -79,36 +81,73 @@ class ShowEngine(
         launcher()
     }
 
-    /** Exécute le rendu de la prédiction persistée. Appels concurrents ignorés (un seul rendu). */
+    /**
+     * Exécute le rendu de la prédiction persistée. Appels concurrents ignorés (un seul rendu).
+     * Toute transition d'état (Running/Done/Failed, y compris l'échec de buildRequest) n'est
+     * appliquée que si la prédiction est TOUJOURS celle en attente : si une nouvelle prédiction
+     * arrive pendant un rendu, le résultat de l'ancienne est entièrement ignoré (ni copie, ni
+     * markResult, ni clearPending, ni changement d'état) et la boucle reprend avec la dernière
+     * prédiction en attente. Un id en échec n'est jamais relancé en boucle. Après unlock, la
+     * file est revérifiée pour couvrir une arrivée concurrente survenue pendant le rendu.
+     */
     suspend fun runPending() {
         if (!mutex.tryLock()) return
+        var lastAttempted: String? = null
         try {
-            val prediction = store.loadPending() ?: return
-            val started = clock()
-            val outcome = runCatching { buildRequest(prediction) }
-            val request = outcome.getOrElse {
-                fail(prediction.id, it.message ?: "Préparation du rendu impossible")
-                return
+            var prediction = store.loadPending()
+            while (prediction != null) {
+                lastAttempted = prediction.id
+                renderOnce(prediction)
+                val next = store.loadPending()
+                if (next == null || next.id == prediction.id) break
+                prediction = next
             }
-            _state.value = ShowState.Rendering(prediction.id, 0f)
-            renderer.render(request).collect { p ->
-                when (p) {
-                    is RenderProgress.Running -> _state.value = ShowState.Rendering(prediction.id, p.fraction.coerceIn(0f, 1f))
-                    is RenderProgress.Done -> {
-                        if (p.output.canonicalPath != store.resultVideo.canonicalPath) p.output.copyTo(store.resultVideo, overwrite = true)
-                        store.markResult(prediction.id)
-                        store.clearPending()
-                        _state.value = ShowState.Ready(prediction.id, store.resultVideo)
-                        lastRenderMs = clock() - started
-                    }
-                    is RenderProgress.Failed -> fail(prediction.id, p.error.message ?: p.error.javaClass.simpleName)
-                }
-            }
-            if (_state.value is ShowState.Rendering) fail(prediction.id, "Le rendu s'est arrêté sans résultat")
         } finally {
             mutex.unlock()
         }
+        // Revérifier la file après unlock : une prédiction soumise pendant notre rendu (dont le
+        // launcher a heurté le mutex) serait sinon perdue. Repli sur Dispatchers.Default.
+        val leftover = store.loadPending()
+        if (leftover != null && leftover.id != lastAttempted) {
+            withContext(Dispatchers.Default) { runPending() }
+        }
     }
+
+    /** Rend [prediction] ; chaque écriture d'état/fichier n'a lieu que si elle est toujours en attente. */
+    private suspend fun renderOnce(prediction: Prediction) {
+        val id = prediction.id
+        val started = clock()
+        val outcome = runCatching { buildRequest(prediction) }
+        val request = outcome.getOrNull()
+        if (request == null) {
+            if (isPending(id)) fail(id, outcome.exceptionOrNull()?.message ?: "Préparation du rendu impossible")
+            return
+        }
+        if (!isPending(id)) return
+        _state.value = ShowState.Rendering(id, 0f)
+        renderer.render(request).collect { p ->
+            when (p) {
+                is RenderProgress.Running ->
+                    if (isPending(id)) _state.value = ShowState.Rendering(id, p.fraction.coerceIn(0f, 1f))
+                is RenderProgress.Done ->
+                    if (isPending(id)) {
+                        if (p.output.canonicalPath != store.resultVideo.canonicalPath) p.output.copyTo(store.resultVideo, overwrite = true)
+                        store.markResult(id)
+                        store.clearPending()
+                        _state.value = ShowState.Ready(id, store.resultVideo)
+                        lastRenderMs = clock() - started
+                    }
+                is RenderProgress.Failed ->
+                    if (isPending(id)) fail(id, p.error.message ?: p.error.javaClass.simpleName)
+            }
+        }
+        val stalled = _state.value
+        if (stalled is ShowState.Rendering && stalled.predictionId == id && isPending(id)) {
+            fail(id, "Le rendu s'est arrêté sans résultat")
+        }
+    }
+
+    private fun isPending(id: String): Boolean = store.loadPending()?.id == id
 
     /** Diagnostic : dessine les coins suivis dans la vidéo rendue (réglage « Diagnostic »). */
     var debugCorners: () -> Boolean = { false }
@@ -174,25 +213,26 @@ class ShowEngine(
         }
 
         /**
-         * Contenu final de chaque slot actif : valeur envoyée par l'émetteur, sinon valeur par défaut.
-         * Si aucun slot actif n'a de valeur (par ex. seul l'emplacement 1 était activé par défaut mais
-         * l'émetteur a rempli l'emplacement 2), on utilise les slots explicitement envoyés plutôt que
-         * d'échouer sur « Aucun slot à remplir ».
+         * Contenu final de chaque emplacement (revue PR #9) : TOUTES les valeurs envoyées par
+         * l'émetteur sont d'abord incluses — y compris celles visant un emplacement désactivé ou
+         * inconnu, qui ne doivent jamais être perdues — puis complétées par les valeurs par
+         * défaut des emplacements actifs non envoyés. Les valeurs vides sont ignorées des deux côtés.
          */
         fun resolveSlots(slots: List<SlotConfig>, prediction: Prediction): List<Triple<SlotConfig, ContentType, String>> {
-            val primary = slots.filter { it.enabled }.mapNotNull { cfg ->
-                val sent = prediction.slots.firstOrNull { it.slot == cfg.slot }
-                val type = sent?.type ?: cfg.type
-                val value = sent?.value?.takeIf { it.isNotBlank() } ?: cfg.defaultValue
-                if (value.isBlank()) null else Triple(cfg, type, value)
-            }
-            if (primary.isNotEmpty()) return primary
             val bySlot = slots.associateBy { it.slot }
-            return prediction.slots.mapNotNull { sent ->
-                val value = sent.value.trim()
-                if (value.isBlank()) null
-                else Triple(bySlot[sent.slot] ?: SlotConfig(slot = sent.slot, markerId = sent.slot, enabled = true), sent.type, value)
+            val sent = prediction.slots.mapNotNull { content ->
+                val value = content.value.trim()
+                if (value.isEmpty()) null
+                else Triple(
+                    bySlot[content.slot] ?: SlotConfig(slot = content.slot, markerId = content.slot, enabled = true),
+                    content.type,
+                    value,
+                )
             }
+            val sentSlots = sent.map { it.first.slot }.toSet()
+            val defaults = slots.filter { it.enabled && it.slot !in sentSlots && it.defaultValue.isNotBlank() }
+                .map { Triple(it, it.type, it.defaultValue) }
+            return sent + defaults
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.vals34.magic.MagicApplication
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -23,14 +24,28 @@ import kotlinx.coroutines.launch
  * Il ne fait qu'héberger [ShowEngine.runPending] ; la prédiction vient du disque
  * (pending.json), donc un redémarrage START_STICKY après un kill reprend le rendu.
  * Plus de WorkManager : c'était la cause du double rendu de la 0.5.1.
+ *
+ * Un seul job de rendu à la fois (revue PR #9) : un onStartCommand supplémentaire
+ * pendant qu'un rendu est actif se contente de mémoriser le dernier startId — il ne
+ * lance ni un second job ni un arrêt, qui tueraient le rendu en cours. Seul le job
+ * actif appelle stopForeground puis stopSelf(lastStartId).
  */
 class RenderService : LifecycleService() {
+
+    private var renderJob: Job? = null
+    private var lastStartId: Int = 0
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         val engine = (application as MagicApplication).deps.engine
         promote(notification(0))
-        lifecycleScope.launch {
+        lastStartId = startId
+        val job = renderJob
+        if (job != null && job.isActive) {
+            // Rendu déjà en cours : on garde le job actif, on ne fait que mémoriser le startId.
+            return START_STICKY
+        }
+        renderJob = lifecycleScope.launch {
             val watcher = launch {
                 engine.state.collectLatest { s ->
                     if (s is ShowState.Rendering) notify(notification((s.fraction * 100).toInt()))
@@ -41,7 +56,7 @@ class RenderService : LifecycleService() {
             } finally {
                 watcher.cancel()
                 ServiceCompat.stopForeground(this@RenderService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
+                stopSelf(lastStartId)
             }
         }
         return START_STICKY
