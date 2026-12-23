@@ -19,6 +19,12 @@ val Bad = Color(0xFFFFB4AB) // Operator status danger
 /** Caveat (Google Fonts, OFL-1.1) : aperçu des textes « écrits à la main ». Réservé au rendu vidéo. */
 val Handwriting = FontFamily(Font(R.font.caveat))
 
+/**
+ * Registre par défaut des [LocalRegister] et [LocalStatusColors] : `Gallery` (comme spécifié dans
+ * DESIGN.md §8). À noter : l'API historique [MagicTheme] sans argument applique, elle, le registre
+ * `Operator` (`dim = false`). Les deux valeurs coexistent volontairement ; tout contenu Thème doit
+ * passer par une overload de [MagicTheme] pour obtenir le registre voulu.
+ */
 val LocalRegister = staticCompositionLocalOf {
     Register.Gallery
 }
@@ -27,7 +33,13 @@ val LocalStatusColors = staticCompositionLocalOf {
     MagicColors.galleryStatus
 }
 
-/** Thème émetteur « discret » : noir pur, contrastes réduits, pour un écran qui ne se remarque pas. */
+/**
+ * Thème Compose selon le registre de design ([Register.Gallery], [Register.Operator], [Register.Dim]).
+ *
+ * L'argument [dim] conserve l'API historique : `dim = true` applique le registre [Register.Dim]
+ * (émetteur « discret », noir pur, contrastes réduits), `dim = false` (défaut) le registre
+ * [Register.Operator]. Préférer l'overload [MagicTheme] avec [Register] directement.
+ */
 @Composable
 fun MagicTheme(dim: Boolean = false, content: @Composable () -> Unit) {
     MagicTheme(register = if (dim) Register.Dim else Register.Operator, content = content)
