@@ -1,44 +1,61 @@
 package com.vals34.magic.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import com.vals34.magic.R
 
-val Gold = Color(0xFFE6B450)
-val Ok = Color(0xFF4CAF50)
-val Warn = Color(0xFFFF9800)
-val Bad = Color(0xFFE53935)
+// Couleurs d'accent legacy, conservées pour la rétrocompatibilité :
+// valeurs issues du registre Operator du nouveau système de design.
+val Gold = Color(0xFF79D6CC) // Operator.primary
+val Ok = Color(0xFF83D8A1) // Operator status ok
+val Warn = Color(0xFFF1C477) // Operator status warning
+val Bad = Color(0xFFFFB4AB) // Operator status danger
 
-/** Caveat (Google Fonts, OFL-1.1) : aperçu des textes « écrits à la main ». */
+/** Caveat (Google Fonts, OFL-1.1) : aperçu des textes « écrits à la main ». Réservé au rendu vidéo. */
 val Handwriting = FontFamily(Font(R.font.caveat))
 
-private val Magic = darkColorScheme(
-    primary = Gold,
-    onPrimary = Color(0xFF1A1300),
-    secondary = Color(0xFF9FA8DA),
-    background = Color(0xFF121212),
-    surface = Color(0xFF1C1C1E),
-    surfaceVariant = Color(0xFF2A2A2D),
-)
+val LocalRegister = staticCompositionLocalOf {
+    Register.Gallery
+}
+
+val LocalStatusColors = staticCompositionLocalOf {
+    MagicColors.galleryStatus
+}
 
 /** Thème émetteur « discret » : noir pur, contrastes réduits, pour un écran qui ne se remarque pas. */
-private val Dim = darkColorScheme(
-    primary = Color(0xFF8A7A55),
-    onPrimary = Color.Black,
-    secondary = Color(0xFF555A66),
-    background = Color.Black,
-    surface = Color.Black,
-    surfaceVariant = Color(0xFF111111),
-    onBackground = Color(0xFF8C8C8C),
-    onSurface = Color(0xFF8C8C8C),
-    onSurfaceVariant = Color(0xFF6E6E6E),
-)
-
 @Composable
 fun MagicTheme(dim: Boolean = false, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dim) Dim else Magic, content = content)
+    MagicTheme(register = if (dim) Register.Dim else Register.Operator, content = content)
+}
+
+@Composable
+fun MagicTheme(register: Register, content: @Composable () -> Unit) {
+    val colors = when (register) {
+        Register.Gallery -> GalleryColors
+        Register.Operator -> OperatorColors
+        Register.Dim -> DimColors
+    }
+
+    val status = when (register) {
+        Register.Gallery -> MagicColors.galleryStatus
+        Register.Operator -> MagicColors.operatorStatus
+        Register.Dim -> MagicColors.dimStatus
+    }
+
+    CompositionLocalProvider(
+        LocalRegister provides register,
+        LocalStatusColors provides status
+    ) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = MagicTypography,
+            shapes = MagicShapes,
+            content = content
+        )
+    }
 }
