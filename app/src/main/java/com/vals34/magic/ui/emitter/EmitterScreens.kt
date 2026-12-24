@@ -41,9 +41,8 @@ import com.vals34.magic.link.ReceiverStatus
 import com.vals34.magic.overlay.Cards
 import com.vals34.magic.ui.components.CardPicker
 import com.vals34.magic.ui.components.StatusLine
-import com.vals34.magic.ui.theme.Bad
-import com.vals34.magic.ui.theme.Ok
-import com.vals34.magic.ui.theme.Warn
+import com.vals34.magic.ui.theme.LocalStatusColors
+import com.vals34.magic.ui.theme.StatusColors
 
 @Composable
 fun EmitterConnectScreen(
@@ -85,16 +84,17 @@ fun EmitterConnectScreen(
     }
 }
 
-private fun receiverLine(ui: EmitterUi): Pair<androidx.compose.ui.graphics.Color, String> = when {
-    !ui.connected -> Bad to ((ui.link as? LinkState.Failed)?.reason ?: "Récepteur déconnecté")
-    ui.delivery == Delivery.SENDING -> Warn to "Envoi…"
-    ui.delivery == Delivery.FAILED -> Bad to "Échec de l'envoi : ${ui.deliveryError ?: ""}"
+/** Couleur d'état selon le registre courant (`LocalStatusColors`) : discrétion en Dim, turquoise en Operator. */
+fun receiverLine(ui: EmitterUi, status: StatusColors): Pair<androidx.compose.ui.graphics.Color, String> = when {
+    !ui.connected -> status.danger to ((ui.link as? LinkState.Failed)?.reason ?: "Récepteur déconnecté")
+    ui.delivery == Delivery.SENDING -> status.warning to "Envoi…"
+    ui.delivery == Delivery.FAILED -> status.danger to "Échec de l'envoi : ${ui.deliveryError ?: ""}"
     else -> when (val r = ui.receiver) {
-        is ReceiverStatus.Rendering -> Warn to "Reçu · préparation…"
-        ReceiverStatus.Ready -> Ok to "Prêt : la vidéo peut être lancée"
-        ReceiverStatus.Playing -> Ok to "En lecture"
-        is ReceiverStatus.Error -> Bad to "Erreur du récepteur : ${EmitterViewModel.explainReceiverError(r.message)}"
-        ReceiverStatus.Idle, null -> if (ui.delivery == Delivery.RECEIVED) Ok to "Reçu par le récepteur" else Ok to "Connecté, en attente du choix"
+        is ReceiverStatus.Rendering -> status.warning to "Reçu · préparation…"
+        ReceiverStatus.Ready -> status.ok to "Prêt : la vidéo peut être lancée"
+        ReceiverStatus.Playing -> status.ok to "En lecture"
+        is ReceiverStatus.Error -> status.danger to "Erreur du récepteur : ${EmitterViewModel.explainReceiverError(r.message)}"
+        ReceiverStatus.Idle, null -> if (ui.delivery == Delivery.RECEIVED) status.ok to "Reçu par le récepteur" else status.ok to "Connecté, en attente du choix"
     }
 }
 
@@ -115,7 +115,7 @@ fun EmitterInputScreen(
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val (color, text) = receiverLine(ui)
+                val (color, text) = receiverLine(ui, LocalStatusColors.current)
                 StatusLine(color, text, Modifier.weight(1f))
                 IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Réglages") }
             }
