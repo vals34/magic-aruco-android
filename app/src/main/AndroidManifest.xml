@@ -63,9 +63,9 @@
         </activity>
 
         <!--
-          Icône « Télécommande » (opérateur) : émetteur, choix de la vidéo, préparation, appairage,
+          Icône « ctl » (opérateur) : émetteur, choix de la vidéo, préparation, appairage,
           réglages. Peut être masquée sur le téléphone de show (Réglages → « Masquer l'icône
-          Télécommande ») ; pour la retrouver : Galerie → appui long sur « Vidéos » → Réglages.
+          ctl ») ; pour la retrouver : Galerie → appui long sur « Vidéos » → Réglages.
         -->
         <activity
             android:name=".ui.MainActivity"

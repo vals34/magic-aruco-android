@@ -93,6 +93,9 @@ object TrickFlow {
 
     fun videoPermission(): String =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    /** La vidéo du tour demande-t-elle le code PIN ? (réglage partagé, lu à chaque ouverture) */
+    fun needsCode(item: VideoItem, settings: AppSettings): Boolean = item.trick && settings.askCode
 }
 
 private sealed interface Screen {
@@ -142,7 +145,7 @@ fun GalleryHost(
             onOpen = { item ->
                 when {
                     !item.trick -> item.uri?.let { screen = Screen.Playing(it, item.name, false) }
-                    settings.askCode -> codeFor = item
+                    TrickFlow.needsCode(item, settings) -> codeFor = item
                     else -> screen = Screen.Loading(item, SystemClock.elapsedRealtime())
                 }
             },

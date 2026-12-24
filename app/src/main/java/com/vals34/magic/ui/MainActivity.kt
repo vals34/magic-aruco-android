@@ -74,7 +74,7 @@ import java.io.File
 /** Point d'entrée d'une icône du lanceur (même APK, même applicationId). */
 enum class Entry { GALLERY, OPERATOR }
 
-/** Icône « Télécommande » : émetteur, préparation de la vidéo, appairage, réglages (menu opérateur). */
+/** Icône « ctl » : émetteur, préparation de la vidéo, appairage, réglages (menu opérateur). */
 open class MainActivity : ComponentActivity() {
     protected open val entry: Entry = Entry.OPERATOR
 
@@ -95,7 +95,7 @@ class GalleryActivity : MainActivity() {
     override val entry: Entry = Entry.GALLERY
 }
 
-/** Afficher / masquer l'icône « Télécommande » du lanceur (la Galerie reste toujours visible). */
+/** Afficher / masquer l'icône « ctl » du lanceur (la Galerie reste toujours visible). */
 object LauncherIcons {
     fun remoteVisible(ctx: Context): Boolean =
         ctx.packageManager.getComponentEnabledSetting(ComponentName(ctx, MainActivity::class.java)) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED

@@ -154,7 +154,7 @@ class PredictionFlowAndSoloTest {
 
     @Test
     fun explainReceiverErrorGivesClearFrenchGuidance() {
-        assertTrue(EmitterViewModel.explainReceiverError("Pas de vidéo de base").contains("Télécommande"))
+        assertTrue(EmitterViewModel.explainReceiverError("Pas de vidéo de base").contains("ctl"))
         assertTrue(EmitterViewModel.explainReceiverError("Vidéo non analysée").contains("analyse"))
         assertTrue(EmitterViewModel.explainReceiverError("Aucun slot à remplir").contains("Prédictions"))
     }

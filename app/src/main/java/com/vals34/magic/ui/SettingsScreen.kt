@@ -51,6 +51,38 @@ fun SettingsScreen(
     var newCode by remember { mutableStateOf("") }
     var codeMessage by remember { mutableStateOf<String?>(null) }
     ScreenScaffold("Réglages", onBack = onBack) {
+        // Code PIN de la Galerie : visible quel que soit le rôle, en premier dans les réglages.
+        InfoCard {
+            Text("Code PIN de la Galerie", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Demander le code PIN", modifier = Modifier.weight(1f))
+                Switch(
+                    checked = settings.askCode, onCheckedChange = { v -> onSettings { it.copy(askCode = v) } },
+                    modifier = Modifier.testTag("set-ask-code"),
+                )
+            }
+            OutlinedTextField(
+                value = newCode, onValueChange = { newCode = it.filter(Char::isDigit).take(8); codeMessage = null },
+                label = { Text("Nouveau code (4 à 8 chiffres ; par défaut 1234)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth().testTag("set-code"),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    if (CodeHash.isValid(newCode)) {
+                        val h = CodeHash.of(newCode)
+                        onSettings { it.copy(codeHash = h) }
+                        newCode = ""
+                        codeMessage = "Code enregistré"
+                    } else {
+                        codeMessage = "4 à 8 chiffres"
+                    }
+                }) { Text("Enregistrer le code") }
+                TextButton(onClick = { onSettings { it.copy(codeHash = CodeHash.of(CodeHash.DEFAULT_CODE)) }; codeMessage = "Code remis à 1234" }) { Text("Remettre 1234") }
+            }
+            codeMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
         InfoCard {
             Text("Rôle de ce téléphone", style = MaterialTheme.typography.titleSmall)
             for ((role, label) in listOf(Role.RECEIVER to "Récepteur (montre la vidéo)", Role.EMITTER to "Émetteur (envoie le choix)")) {
@@ -84,7 +116,7 @@ fun SettingsScreen(
                 )
                 if (remoteIconVisible != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Masquer l'icône « Télécommande » sur ce téléphone", modifier = Modifier.weight(1f))
+                        Text("Masquer l'icône « ctl » sur ce téléphone", modifier = Modifier.weight(1f))
                         Switch(
                             checked = !remoteIconVisible.first, onCheckedChange = { hide -> remoteIconVisible.second(!hide) },
                             modifier = Modifier.testTag("set-hide-remote"),
@@ -95,31 +127,6 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Demander un code avant la vidéo du tour", modifier = Modifier.weight(1f))
-                    Switch(checked = settings.askCode, onCheckedChange = { v -> onSettings { it.copy(askCode = v) } })
-                }
-                OutlinedTextField(
-                    value = newCode, onValueChange = { newCode = it.filter(Char::isDigit).take(8); codeMessage = null },
-                    label = { Text("Nouveau code (4 à 8 chiffres ; par défaut 1234)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth().testTag("set-code"),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        if (CodeHash.isValid(newCode)) {
-                            val h = CodeHash.of(newCode)
-                            onSettings { it.copy(codeHash = h) }
-                            newCode = ""
-                            codeMessage = "Code enregistré"
-                        } else {
-                            codeMessage = "4 à 8 chiffres"
-                        }
-                    }) { Text("Enregistrer le code") }
-                    TextButton(onClick = { onSettings { it.copy(codeHash = CodeHash.of(CodeHash.DEFAULT_CODE)) }; codeMessage = "Code remis à 1234" }) { Text("Remettre 1234") }
-                }
-                codeMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Diagnostic : dessiner les coins suivis dans la vidéo rendue", modifier = Modifier.weight(1f))
                     Switch(checked = settings.debugCorners, onCheckedChange = { v -> onSettings { it.copy(debugCorners = v) } })
