@@ -69,6 +69,7 @@ import com.vals34.magic.ui.receiver.ShowViewModel
 import com.vals34.magic.ui.receiver.SlotsScreen
 import com.vals34.magic.ui.receiver.VideoScreen
 import com.vals34.magic.ui.theme.MagicTheme
+import com.vals34.magic.ui.theme.Register
 import java.io.File
 
 /** Point d'entrée d'une icône du lanceur (même APK, même applicationId). */
@@ -147,12 +148,15 @@ fun MagicApp(deps: MagicDeps, entry: Entry = Entry.OPERATOR) {
             composable(Routes.GALLERY) {
                 val vm = showVm(deps)
                 val ui by vm.ui.collectAsStateWithLifecycle()
-                GalleryHost(
-                    store = deps.store, settings = settings, show = ui.show,
-                    onRetry = vm::retry, onPlaying = vm::onPlaying,
-                    onOperator = { nav.navigate(Routes.RECEIVER) { launchSingleTop = true } },
-                    onOperatorShow = { nav.navigate(Routes.SHOW) { launchSingleTop = true } },
-                )
+                // Registre « Galerie banale » : aucune personnalité de marque, aucun token opérateur.
+                MagicTheme(register = Register.Gallery) {
+                    GalleryHost(
+                        store = deps.store, settings = settings, show = ui.show,
+                        onRetry = vm::retry, onPlaying = vm::onPlaying,
+                        onOperator = { nav.navigate(Routes.RECEIVER) { launchSingleTop = true } },
+                        onOperatorShow = { nav.navigate(Routes.SHOW) { launchSingleTop = true } },
+                    )
+                }
             }
             composable(Routes.SHEET) { SheetRoute(deps) { nav.popBackStack() } }
             composable(Routes.VIDEO) {
