@@ -200,6 +200,15 @@ class ShowEngineTest {
         )
         val p = Prediction("x", listOf(SlotContent(1, ContentType.CARD, "QH"), SlotContent(3, ContentType.TEXT, "ignoré")))
         val r = ShowEngine.resolveSlots(slots, p).map { Triple(it.first.slot, it.second, it.third) }
-        assertEquals(listOf(Triple(0, ContentType.TEXT, "Paris"), Triple(1, ContentType.CARD, "QH")), r)
+        // Revue PR #9 : toutes les valeurs envoyées sont conservées — y compris celle visant
+        // l'emplacement désactivé (slot 3) — puis les défauts des emplacements actifs non envoyés.
+        assertEquals(
+            listOf(
+                Triple(1, ContentType.CARD, "QH"),
+                Triple(3, ContentType.TEXT, "ignoré"),
+                Triple(0, ContentType.TEXT, "Paris"),
+            ),
+            r,
+        )
     }
 }

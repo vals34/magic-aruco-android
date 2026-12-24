@@ -42,7 +42,11 @@ class ShowViewModel(private val deps: MagicDeps) : ViewModel() {
                 .onSuccess { pairing.value = it }
                 .onFailure { linkError.value = it.message ?: "Écoute impossible" }
         }
-        viewModelScope.launch { endpoint.predictions.collect { engine.submit(it) } }
+        viewModelScope.launch {
+            endpoint.predictions.collect { p ->
+                runCatching { engine.submit(p) }
+            }
+        }
         viewModelScope.launch {
             engine.state.collect { s -> runCatching { endpoint.publishStatus(s.toReceiverStatus()) } }
         }

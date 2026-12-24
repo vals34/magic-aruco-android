@@ -9,6 +9,7 @@ import com.vals34.magic.link.Prediction
 import com.vals34.magic.link.PredictionRules
 import com.vals34.magic.link.ReceiverStatus
 import com.vals34.magic.link.SlotContent
+import com.vals34.magic.overlay.Cards
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,8 +75,8 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
 
     fun selectSlot(slot: Int) = _ui.update { it.copy(selectedSlot = slot.coerceIn(0, 3)) }
 
-    fun pickCard(code: String) = put(ContentType.CARD, code)
-    fun setText(text: String) = put(ContentType.TEXT, text.take(MAX_TEXT))
+    fun pickCard(code: String) = put(ContentType.CARD, Cards.normalize(code))
+    fun setText(text: String) = put(ContentType.TEXT, text.filterNot { it.isISOControl() }.take(MAX_TEXT))
     fun setNumber(n: String) = put(ContentType.NUMBER, n.filter { it.isDigit() || it == '-' || it == ',' || it == '.' }.take(12))
 
     private fun put(type: ContentType, value: String) = _ui.update {
@@ -89,7 +90,14 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
     fun send() {
         val s = _ui.value
         if (!s.canSend) return
-        deliver(Prediction(newId(), s.contents.values.sortedBy { it.slot }))
+        val normalized = s.contents.values.sortedBy { it.slot }.map { sc ->
+            when (sc.type) {
+                ContentType.NUMBER -> sc.copy(value = sc.value.trim().trimEnd('.', ','))
+                ContentType.TEXT -> sc.copy(value = sc.value.filterNot { it.isISOControl() }.trim())
+                ContentType.CARD -> sc.copy(value = Cards.normalize(sc.value))
+            }
+        }
+        deliver(Prediction(newId(), normalized))
     }
 
     /** Renvoie la dernière prédiction (même id) : le récepteur réaffiche la vidéo déjà prête sans refaire le rendu. */
@@ -100,7 +108,13 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
     }
 
     private fun deliver(p: Prediction) {
-        _ui.update { it.copy(delivery = Delivery.SENDING, deliveryError = null) }
+        _ui.update {
+            it.copy(
+                delivery = Delivery.SENDING,
+                deliveryError = null,
+                receiver = if (it.receiver is ReceiverStatus.Error) null else it.receiver,
+            )
+        }
         viewModelScope.launch {
             val r = runCatching { endpoint.send(p) }.getOrElse { Result.failure(it) }
             _ui.update {
@@ -138,6 +152,14 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
                 "" -> "envoi impossible. Vérifiez que les deux téléphones sont sur le même Wi-Fi (ou partage de connexion), puis renvoyez."
                 else -> reason
             }
+        }
+
+        /** Explique en français clair une erreur renvoyée par le téléphone récepteur. */
+        fun explainReceiverError(message: String): String = when (message.trim()) {
+            "Pas de vidéo de base" -> "aucune vidéo de base sur le récepteur. Importez ou filmez une vidéo dans Télécommande."
+            "Vidéo non analysée" -> "la vidéo du récepteur n'est pas encore analysée. Lancez l'analyse dans Télécommande."
+            "Aucun slot à remplir" -> "aucun emplacement actif ne correspond. Vérifiez les emplacements dans Télécommande → Prédictions."
+            else -> message
         }
     }
 }
