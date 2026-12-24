@@ -156,9 +156,9 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
 
         /** Explique en français clair une erreur renvoyée par le téléphone récepteur. */
         fun explainReceiverError(message: String): String = when (message.trim()) {
-            "Pas de vidéo de base" -> "aucune vidéo de base sur le récepteur. Importez ou filmez une vidéo dans Télécommande."
-            "Vidéo non analysée" -> "la vidéo du récepteur n'est pas encore analysée. Lancez l'analyse dans Télécommande."
-            "Aucun slot à remplir" -> "aucun emplacement actif ne correspond. Vérifiez les emplacements dans Télécommande → Prédictions."
+            "Pas de vidéo de base" -> "aucune vidéo de base sur le récepteur. Importez ou filmez une vidéo dans ctl."
+            "Vidéo non analysée" -> "la vidéo du récepteur n'est pas encore analysée. Lancez l'analyse dans ctl."
+            "Aucun slot à remplir" -> "aucun emplacement actif ne correspond. Vérifiez les emplacements dans ctl → Prédictions."
             else -> message
         }
     }
