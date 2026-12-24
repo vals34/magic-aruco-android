@@ -16,6 +16,7 @@ import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
@@ -51,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,6 +74,30 @@ import java.util.concurrent.Executors
  * on prévient dès ~55 px (équivalent 1080p), avant le seuil rouge de 40 px du rapport d'analyse.
  */
 const val MIN_LIVE_SIDE_PX = 55f
+
+/**
+ * Choix de qualité vidéo et repli du tournage. Le FHD reste prioritaire ; s'il n'est pas offert
+ * par la caméra, on descend vers HD puis SD (et on remonte si aucune qualité inférieure n'existe).
+ * Aucune qualité/caméra compatible -> message affiché dans l'écran, jamais de fermeture de l'app.
+ */
+object CameraSetup {
+    const val UNAVAILABLE_MESSAGE =
+        "Aucune caméra ou qualité vidéo compatible n'est disponible pour filmer sur cet appareil."
+
+    /** Ordre de préférence : FHD d'abord, puis HD, puis SD. */
+    val PREFERRED_QUALITIES: List<Quality> = listOf(Quality.FHD, Quality.HD, Quality.SD)
+
+    fun qualitySelector(): QualitySelector =
+        QualitySelector.fromOrderedList(PREFERRED_QUALITIES, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD))
+
+    /**
+     * Tente d'abord le montage complet (aperçu + vidéo + analyse de guidage), puis sans l'analyse.
+     * Toute exception est rattrapée : Result.failure contient la cause, l'appelant affiche
+     * [UNAVAILABLE_MESSAGE].
+     */
+    fun <T> bindWithGuidance(guided: () -> T, withoutGuidance: () -> T): Result<T> =
+        runCatching(guided).recoverCatching { withoutGuidance() }
+}
 
 /** Côté moyen du quad, ramené à une image dont le petit côté fait 1080 px (l'analyse tourne en basse résolution). */
 fun apparentSide1080(q: Quad, frameW: Int, frameH: Int): Float {
@@ -171,9 +197,10 @@ fun RecordRoute(store: ProjectStore, expected: List<Int>, detectorFactory: () ->
     var locked by remember { mutableStateOf(false) }
     var elapsed by remember { mutableLongStateOf(0L) }
     var camera by remember { mutableStateOf<Camera?>(null) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
     val previewView = remember { PreviewView(context) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    val recorder = remember { Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.FHD)).build() }
+    val recorder = remember { Recorder.Builder().setQualitySelector(CameraSetup.qualitySelector()).build() }
     val videoCapture = remember { VideoCapture.withOutput(recorder) }
 
     DisposableEffect(owner) {
@@ -181,7 +208,10 @@ fun RecordRoute(store: ProjectStore, expected: List<Int>, detectorFactory: () ->
         val detector = runCatching(detectorFactory).getOrNull()
         var lastRun = 0L
         providerFuture.addListener({
-            val provider = providerFuture.get()
+            val provider = runCatching { providerFuture.get() }.getOrElse {
+                cameraError = CameraSetup.UNAVAILABLE_MESSAGE
+                return@addListener
+            }
             val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
             val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
             analysis.setAnalyzer(analysisExecutor) { image ->
@@ -198,14 +228,25 @@ fun RecordRoute(store: ProjectStore, expected: List<Int>, detectorFactory: () ->
                         .onFailure { detectorOk = false }
                 }
             }
-            provider.unbindAll()
-            camera = runCatching {
-                provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, videoCapture, analysis)
-            }.getOrElse {
-                // Appareils LEGACY : 3 cas d'usage impossibles ensemble → sans guidage.
+            CameraSetup.bindWithGuidance(
+                guided = {
+                    provider.unbindAll()
+                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, videoCapture, analysis)
+                },
+                withoutGuidance = {
+                    // Appareils LEGACY : 3 cas d'usage impossibles ensemble -> sans guidage.
+                    detectorOk = false
+                    provider.unbindAll()
+                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, videoCapture)
+                },
+            ).onSuccess { cam ->
+                camera = cam
+                cameraError = null
+            }.onFailure {
+                camera = null
                 detectorOk = false
-                provider.unbindAll()
-                provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, videoCapture)
+                runCatching { provider.unbindAll() }
+                cameraError = CameraSetup.UNAVAILABLE_MESSAGE
             }
         }, ContextCompat.getMainExecutor(context))
         if (detector == null) detectorOk = false
@@ -222,6 +263,12 @@ fun RecordRoute(store: ProjectStore, expected: List<Int>, detectorFactory: () ->
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ previewView }, Modifier.fillMaxSize())
+        cameraError?.let { message ->
+            Text(
+                message, color = Color.White,
+                modifier = Modifier.align(Alignment.Center).padding(24.dp).testTag("camera-error"),
+            )
+        }
         RecordOverlay(
             expected = expected, detected = detected, detectorAvailable = detectorOk, recording = recording != null,
             locked = locked, elapsedS = elapsed,
@@ -240,7 +287,8 @@ fun RecordRoute(store: ProjectStore, expected: List<Int>, detectorFactory: () ->
                     cam.cameraControl.cancelFocusAndMetering()
                 }
             },
-            onRecord = {
+            onRecord = record@{
+                if (cameraError != null) return@record
                 val current = recording
                 if (current != null) {
                     current.stop()
