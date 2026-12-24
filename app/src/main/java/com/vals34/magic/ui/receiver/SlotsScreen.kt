@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -29,6 +30,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,10 +56,16 @@ fun SlotsScreen(
     cardFace: (String) -> ImageBitmap?,
     onUpdate: (SlotConfig) -> Unit,
     onBack: () -> Unit,
+    onSolo: (() -> Unit)? = null,
 ) {
     ScreenScaffold("Prédictions", onBack = onBack) {
         Text("Jusqu'à 4 emplacements, un par marqueur. Le contenu par défaut sert si l'émetteur n'envoie rien pour cet emplacement.", style = MaterialTheme.typography.bodyMedium)
         for (s in slots) SlotCard(s, summary, bits, cardFace, onUpdate)
+        if (onSolo != null) {
+            Button(onClick = onSolo, modifier = Modifier.fillMaxWidth().testTag("slots-solo")) {
+                Text("Aperçu et test en mode solo")
+            }
+        }
     }
 }
 

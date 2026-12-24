@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +46,13 @@ import com.vals34.magic.ui.theme.Ok
 import com.vals34.magic.ui.theme.Warn
 
 @Composable
-fun EmitterConnectScreen(ui: EmitterUi, onScan: () -> Unit, onCode: (String) -> Unit, onSettings: () -> Unit) {
+fun EmitterConnectScreen(
+    ui: EmitterUi,
+    onScan: () -> Unit,
+    onCode: (String) -> Unit,
+    onSettings: () -> Unit,
+    onSolo: (() -> Unit)? = null,
+) {
     var code by rememberSaveable { mutableStateOf("") }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -68,11 +75,17 @@ fun EmitterConnectScreen(ui: EmitterUi, onScan: () -> Unit, onCode: (String) -> 
             OutlinedButton(onClick = { onCode(code) }, enabled = code.length == 6 && !ui.connecting, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Se connecter") }
             if (ui.connecting) LinearProgressIndicator(Modifier.fillMaxWidth())
             ui.connectError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (onSolo != null) {
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = onSolo, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Utiliser en mode solo sur ce téléphone")
+                }
+            }
         }
     }
 }
 
-fun receiverLine(ui: EmitterUi): Pair<androidx.compose.ui.graphics.Color, String> = when {
+private fun receiverLine(ui: EmitterUi): Pair<androidx.compose.ui.graphics.Color, String> = when {
     !ui.connected -> Bad to ((ui.link as? LinkState.Failed)?.reason ?: "Récepteur déconnecté")
     ui.delivery == Delivery.SENDING -> Warn to "Envoi…"
     ui.delivery == Delivery.FAILED -> Bad to "Échec de l'envoi : ${ui.deliveryError ?: ""}"
@@ -80,7 +93,7 @@ fun receiverLine(ui: EmitterUi): Pair<androidx.compose.ui.graphics.Color, String
         is ReceiverStatus.Rendering -> Warn to "Reçu · préparation…"
         ReceiverStatus.Ready -> Ok to "Prêt : la vidéo peut être lancée"
         ReceiverStatus.Playing -> Ok to "En lecture"
-        is ReceiverStatus.Error -> Bad to "Erreur du récepteur : ${r.message}"
+        is ReceiverStatus.Error -> Bad to "Erreur du récepteur : ${EmitterViewModel.explainReceiverError(r.message)}"
         ReceiverStatus.Idle, null -> if (ui.delivery == Delivery.RECEIVED) Ok to "Reçu par le récepteur" else Ok to "Connecté, en attente du choix"
     }
 }
