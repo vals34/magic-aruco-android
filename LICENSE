@@ -1,0 +1,45 @@
+MIT License with Anthropic Exclusion
+
+Copyright (c) 2026 vals34
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------------
+ANTHROPIC EXCLUSION
+
+This rider takes precedence over the license above.
+
+1. "Excluded Party" means Anthropic, PBC, its parents, subsidiaries, affiliates
+   and successors, and anyone acting on their behalf or for their benefit.
+
+2. No right or permission is granted to any Excluded Party. In particular, an
+   Excluded Party may not use, copy, modify, distribute or sublicense the
+   Software, nor use it, in whole or in part, to train, fine-tune, evaluate or
+   improve machine learning models, or to build datasets for these purposes.
+
+3. A third party may not pass the Software on to an Excluded Party for these
+   uses. This rider must be kept in all copies or substantial portions of the
+   Software.
+
+4. The copyright holder remains free to use any tool or service on the
+   Software, including those of an Excluded Party. Such use grants the Excluded
+   Party no right in the Software beyond what is needed to provide the service.
+
+5. Third-party components included in this repository remain under their own
+   licenses, which this rider does not change.
