@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.activity.ComponentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -85,7 +86,7 @@ class AppFlowTest {
         rule.onNodeWithText("5. Mode show").assertIsEnabled().performClick()
         // v0.8 : « Mode show » ouvre la vérification avant spectacle, puis un appui démarre.
         rule.onNodeWithText("Vérification avant spectacle").assertExists()
-        rule.onNodeWithTag("preflight-start").assertIsEnabled().performClick()
+        rule.onNodeWithTag("preflight-start").performScrollTo().assertIsEnabled().performClick()
         rule.onNodeWithText("482 915").assertExists()
         d.receiver.deliver(Prediction("p1", listOf(SlotContent(0, ContentType.CARD, "QH"))))
         rule.waitUntil(5_000) { d.engine.state.value is com.vals34.magic.show.ShowState.Ready }
