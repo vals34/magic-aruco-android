@@ -6,6 +6,11 @@ on:
   push:
     branches: [perf/v08-opencv]
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: "Recompiler l'AAR même si le cache existe"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,7 +31,13 @@ jobs:
           yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: cache-aar
+        with:
+          path: opencv-minimal-4.14.0.aar
+          key: opencv-minimal-${{ github.sha }}-${{ github.event.inputs.rebuild == 'true' && github.run_id || 'reuse' }}-v3
       - name: Sources OpenCV officielles 4.14.0 (commit d'étiquette vérifié)
+        if: steps.cache-aar.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           EXPECTED=0654a42e19215ef25b1d367d822f3c630447e7c7
@@ -38,17 +49,32 @@ jobs:
           echo "Commit OpenCV étiquette 4.14.0 : $ACTUAL"
           test "$ACTUAL" = "$EXPECTED"
           grep -n "CV_VERSION_MAJOR\|CV_VERSION_MINOR\|CV_VERSION_REVISION" opencv-src/modules/core/include/opencv2/core/version.hpp | head -5
-      - name: Configuration (4 ABI, alignement 16 Ko)
+      - name: Configuration (4 ABI, alignement 16 Ko, formats inutiles coupés)
+        if: steps.cache-aar.outputs.cache-hit != 'true'
         run: |
           cat > ndk-16k.config.py <<'EOF'
+          FORMATS = dict(
+              WITH_TIFF='OFF',
+              WITH_WEBP='OFF',
+              WITH_OPENEXR='OFF',
+              WITH_JASPER='OFF',
+              WITH_JPEGXL='OFF',
+              WITH_AVIF='OFF',
+              WITH_IMGCODEC_GIF='OFF',
+              WITH_IMGCODEC_HDR='OFF',
+              WITH_IMGCODEC_SUNRASTER='OFF',
+              WITH_IMGCODEC_PXM='OFF',
+              WITH_IMGCODEC_PFM='OFF',
+          )
           ABIs = [
-              ABI("2", "armeabi-v7a", None, 21, cmake_vars=dict(ANDROID_ABI='armeabi-v7a with NEON', CMAKE_SHARED_LINKER_FLAGS='-Wl,-z,max-page-size=16384')),
-              ABI("3", "arm64-v8a",   None, 21, cmake_vars=dict(CMAKE_SHARED_LINKER_FLAGS='-Wl,-z,max-page-size=16384')),
-              ABI("5", "x86_64",      None, 21, cmake_vars=dict(CMAKE_SHARED_LINKER_FLAGS='-Wl,-z,max-page-size=16384')),
-              ABI("4", "x86",         None, 21, cmake_vars=dict(CMAKE_SHARED_LINKER_FLAGS='-Wl,-z,max-page-size=16384')),
+              ABI("2", "armeabi-v7a", None, 21, cmake_vars=dict(FORMATS, ANDROID_ABI='armeabi-v7a with NEON', CMAKE_SHARED_LINKER_FLAGS='-Wl,-z,max-page-size=16384')),
+              ABI("3", "arm64-v8a",   None, 21, cmake_vars=dict(FORMATS, CMAKE_SHARED_LINKER_FLAGS='-Wl,-z,max-page-size=16384')),
+              ABI("5", "x86_64",      None, 21, cmake_vars=dict(FORMATS, CMAKE_SHARED_LINKER_FLAGS='-Wl,-z,max-page-size=16384')),
+              ABI("4", "x86",         None, 21, cmake_vars=dict(FORMATS, CMAKE_SHARED_LINKER_FLAGS='-Wl,-z,max-page-size=16384')),
           ]
           EOF
-      - name: Compilation OpenCV réduite (core imgproc flann features2d calib3d objdetect video + Java)
+      - name: Compilation OpenCV réduite (core imgproc flann features2d calib3d objdetect video imgcodecs videoio + Java)
+        if: steps.cache-aar.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           python3 opencv-src/platforms/android/build_sdk.py opencv-build opencv-src \
@@ -57,8 +83,9 @@ jobs:
             --sdk_path "$ANDROID_HOME" \
             --use_android_buildtools \
             --no_samples_build --no_kotlin \
-            --modules_list "core,imgproc,flann,features2d,calib3d,objdetect,video,java"
+            --modules_list "core,imgproc,flann,features2d,calib3d,objdetect,video,imgcodecs,videoio,java"
       - name: Assemblage de l'AAR réduit + classement 16 Ko
+        if: steps.cache-aar.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           SDK=opencv-build/OpenCV-android-sdk/sdk
@@ -82,31 +109,54 @@ jobs:
           "$ZIPALIGN" -P 16 -f 4 opencv-minimal-unsigned.aar opencv-minimal-4.14.0.aar
           "$ZIPALIGN" -c -P 16 -v 4 opencv-minimal-4.14.0.aar | tail -3
           echo "AAR réduit : $(stat -c %s opencv-minimal-4.14.0.aar) octets"
-          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
-            echo "-- $abi : $(stat -c %s aar/jni/$abi/libopencv_java4.so) octets"
-          done
-      - name: Rapport poids / alignement (officiel vs réduit)
+      - name: Rapport poids / alignement / preuve APK (officiel vs réduit)
         run: |
           set -euo pipefail
-          OFFICIAL=$(find ~/.gradle /root/.gradle -path '*org.opencv/opencv/4.14.0/*/opencv-4.14.0.aar' 2>/dev/null | head -1 || true)
-          if [ -z "$OFFICIAL" ]; then
-            curl -fsSL -o official-opencv-4.14.0.aar https://repo1.maven.org/maven2/org/opencv/opencv/4.14.0/opencv-4.14.0.aar
-            OFFICIAL="$PWD/official-opencv-4.14.0.aar"
-          fi
-          mkdir -p official-x
-          (cd official-x && jar xf "$OFFICIAL")
+          OFF_AAR="$PWD/official-opencv-4.14.0.aar"
+          MIN_AAR="$PWD/opencv-minimal-4.14.0.aar"
+          curl -fsSL -o "$OFF_AAR" https://repo1.maven.org/maven2/org/opencv/opencv/4.14.0/opencv-4.14.0.aar
+          mkdir -p official-x minimal-x
+          (cd official-x && jar xf "$OFF_AAR")
+          (cd minimal-x && jar xf "$MIN_AAR")
+          ZIPALIGN="${ANDROID_HOME}/build-tools/35.0.0/zipalign"
+
+          # APK arm64 release : officiel puis réduit (sans clé release ici : signé en debug par Gradle).
+          ./gradlew --max-workers=3 :app:assembleRelease >/dev/null
+          APK_OFF_SRC=$(find app/build/outputs/apk/release -name 'app-arm64-v8a-release*.apk' | head -1)
+          test -n "$APK_OFF_SRC"
+          cp "$APK_OFF_SRC" apk-official-arm64.apk
+          ./gradlew --max-workers=3 -PmagicOpencvAar="$PWD/opencv-minimal-4.14.0.aar" :app:assembleRelease >/dev/null
+          APK_MIN_SRC=$(find app/build/outputs/apk/release -name 'app-arm64-v8a-release*.apk' | head -1)
+          test -n "$APK_MIN_SRC"
+          cp "$APK_MIN_SRC" apk-minimal-arm64.apk
+
+          H_OFF_APK=$(unzip -p apk-official-arm64.apk lib/arm64-v8a/libopencv_java4.so | sha256sum | cut -d' ' -f1)
+          H_MIN_APK=$(unzip -p apk-minimal-arm64.apk lib/arm64-v8a/libopencv_java4.so | sha256sum | cut -d' ' -f1)
+          H_OFF_AAR=$(sha256sum official-x/jni/arm64-v8a/libopencv_java4.so | cut -d' ' -f1)
+          H_MIN_AAR=$(sha256sum minimal-x/jni/arm64-v8a/libopencv_java4.so | cut -d' ' -f1)
+          test "$H_OFF_APK" = "$H_OFF_AAR"
+          test "$H_MIN_APK" = "$H_MIN_AAR"
+          test "$H_OFF_APK" != "$H_MIN_APK"
+
           {
             echo "OpenCV 4.14.0 — officiel vs réduit"
             echo "commit étiquette 4.14.0 = 0654a42e19215ef25b1d367d822f3c630447e7c7"
-            echo "modules = core,imgproc,flann,features2d,calib3d,objdetect,video"
-            echo "AAR officiel : $(stat -c %s "$OFFICIAL") octets"
+            echo "modules = core,imgproc,flann,features2d,calib3d,objdetect,video,imgcodecs,videoio,java"
+            echo "formats coupés = TIFF, WebP, OpenEXR, JPEG 2000 (Jasper), JPEG XL, AVIF, GIF, HDR, Sun raster, PXM, PFM"
+            echo "AAR officiel : $(stat -c %s "$OFF_AAR") octets"
             echo "AAR réduit   : $(stat -c %s opencv-minimal-4.14.0.aar) octets"
+            echo "APK arm64 release officiel : $(stat -c %s apk-official-arm64.apk) octets"
+            echo "APK arm64 release réduit   : $(stat -c %s apk-minimal-arm64.apk) octets"
+            echo "référence 0.7.0 publiée    : 32995886 octets"
+            echo "sha256 libopencv_java4.so (arm64) officiel AAR/APK : $H_OFF_AAR / $H_OFF_APK"
+            echo "sha256 libopencv_java4.so (arm64) réduit   AAR/APK : $H_MIN_AAR / $H_MIN_APK"
             for abi in armeabi-v7a arm64-v8a x86 x86_64; do
-              echo "$abi : officiel $(stat -c %s official-x/jni/$abi/libopencv_java4.so 2>/dev/null || echo absent) octets ; réduit $(stat -c %s aar/jni/$abi/libopencv_java4.so) octets"
-              readelf -lW "aar/jni/$abi/libopencv_java4.so" | awk -v a="$abi" '$1=="LOAD"{print a" LOAD align=" $NF}' | sort -u | head -3
+              echo "$abi : officiel $(stat -c %s official-x/jni/$abi/libopencv_java4.so 2>/dev/null || echo absent) octets ; réduit $(stat -c %s minimal-x/jni/$abi/libopencv_java4.so) octets"
+              readelf -lW "minimal-x/jni/$abi/libopencv_java4.so" | awk -v a="$abi" '$1=="LOAD"{print a" LOAD align=" $NF}' | sort -u | head -3
             done
             echo "sha256 AAR réduit : $(sha256sum opencv-minimal-4.14.0.aar)"
-            echo "zipalign -c -P 16 : OK"
+            echo "zipalign -c -P 16 AAR : $("$ZIPALIGN" -c -P 16 -v 4 opencv-minimal-4.14.0.aar | tail -1)"
+            echo "zipalign -c -P 16 APK minimal arm64 : $("$ZIPALIGN" -c -P 16 -v 4 apk-minimal-arm64.apk | tail -1)"
           } > opencv-report.txt
           cat opencv-report.txt
       - uses: actions/upload-artifact@v4

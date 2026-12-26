@@ -1,40 +1,125 @@
 #!/usr/bin/env bash
 # Point 8 : sur émulateur, même code + vraies vidéos du dépôt, AAR OpenCV officiel vs AAR réduit.
-# 1) dump des détections (bits exacts) avec l'officiel puis avec le réduit -> comparaison octet par octet ;
-# 2) tests instrumentés complets avec l'AAR réduit.
+# - vidéos dans le dossier externe propre à l'app (/sdcard/Android/data/com.vals34.magic/files) ;
+# - témoin : l'officiel est passé DEUX fois ; s'il diffère de lui-même, arrêt avec écart max en px ;
+# - exige "OK (1 test)" dans la sortie de am instrument et des relevés non vides (images + marqueurs) ;
+# - puis tests instrumentés complets avec l'AAR réduit.
 set -euo pipefail
 mkdir -p parity-out
+REMOTE_DIR=/sdcard/Android/data/com.vals34.magic/files
 
 run_dump() {
-  local variant="$1" aar_prop="$2" clip="$3" name="$4"
+  local variant="$1" aar_prop="$2" name="$3" out="$4"
   local args=()
   if [ -n "$aar_prop" ]; then args+=("-PmagicOpencvAar=$aar_prop"); fi
   ./gradlew --max-workers=3 "${args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest >/dev/null
   adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
   adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
-  adb shell am instrument -w \
+  adb shell mkdir -p "$REMOTE_DIR"
+  echo "$variant $name : libopencv dans l'APK = $(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libopencv_java4.so | sha256sum | cut -d' ' -f1)"
+  adb shell rm -f "$REMOTE_DIR/$out"
+  rm -f "parity-out/$name"
+  local instr
+  instr="$(adb shell am instrument -w \
     -e class com.vals34.magic.OpencvParityDumpTest \
-    -e clipPath "/sdcard/Download/$name" \
-    -e dumpName "$variant-$name.txt" \
-    com.vals34.magic.test/androidx.test.runner.AndroidJUnitRunner
-  adb pull "/sdcard/Android/data/com.vals34.magic/files/$variant-$name.txt" "parity-out/$variant-$name.txt" >/dev/null
-  echo "$variant $name : $(wc -l < "parity-out/$variant-$name.txt") lignes, sha256 $(sha256sum "parity-out/$variant-$name.txt" | cut -d' ' -f1)"
+    -e clipPath "$REMOTE_DIR/$name" \
+    -e dumpName "$out" \
+    com.vals34.magic.test/androidx.test.runner.AndroidJUnitRunner 2>&1 || true)"
+  printf '%s\n' "$instr"
+  if ! printf '%s\n' "$instr" | grep -q "OK (1 test)"; then
+    echo "ÉCHEC : am instrument n'a pas rendu 'OK (1 test)' ($variant $name)" >&2
+    exit 1
+  fi
+  adb pull "$REMOTE_DIR/$out" "parity-out/$name" >/dev/null
+  test -s "parity-out/$name"
+  local header; header="$(head -1 "parity-out/$name")"
+  local frames markers
+  frames="$(printf '%s\n' "$header" | sed -nE 's/.*frames=([0-9]+).*/\1/p')"
+  markers="$(printf '%s\n' "$header" | sed -nE 's/.* markers=([0-9]+).*/\1/p')"
+  echo "$variant $name : $header"
+  if [ -z "$frames" ] || [ "$frames" -lt 10 ] || [ -z "$markers" ] || [ "$markers" -lt 5 ]; then
+    echo "ÉCHEC : relevé vide ou trop pauvre (frames=$frames markers=$markers) pour $variant $name" >&2
+    exit 1
+  fi
+  echo "$variant $name : $(wc -l < "parity-out/$name") lignes, sha256 $(sha256sum "parity-out/$name" | cut -d' ' -f1)"
 }
+
+# Écart maximal en pixels entre deux relevés (structure identique supposée) ; sortie 2 si structure diffère.
+MAXDIFF_PY=$(cat <<'PY'
+import struct, sys
+def parse(p):
+    with open(p) as f:
+        head = f.readline().strip()
+        frames = []
+        for line in f:
+            line = line.strip()
+            if not line: continue
+            fi, rest = line.split(':', 1)
+            marks = {}
+            for part in rest.split('|')[1:]:
+                a = part.split(',')
+                mid = a[0]
+                bits = [int(x) for x in a[2:]]
+                marks[mid] = bits
+            frames.append((fi, marks))
+    return head, frames
+h1, f1 = parse(sys.argv[1]); h2, f2 = parse(sys.argv[2])
+def fl(b): return struct.unpack('f', struct.pack('I', b))[0]
+if len(f1) != len(f2):
+    print("STRUCT_DIFF frames", len(f1), len(f2)); sys.exit(2)
+mx = 0.0
+for (i1, m1), (i2, m2) in zip(f1, f2):
+    if i1 != i2 or set(m1) != set(m2):
+        print("STRUCT_DIFF frame", i1, i2, sorted(m1), sorted(m2)); sys.exit(2)
+    for k in m1:
+        b1, b2 = m1[k], m2[k]
+        if len(b1) != len(b2):
+            print("STRUCT_DIFF marker", k); sys.exit(2)
+        # les 2 premiers nombres sont opacité et lumaGain ; les suivants sont les coins (x,y)
+        for x, y in zip(b1[2:], b2[2:]):
+            if x != y:
+                mx = max(mx, abs(fl(x) - fl(y)))
+print("MAXDIFF_PX %.6f" % mx)
+sys.exit(0)
+PY
+)
+maxdiff() { python3 -c "$MAXDIFF_PY" "$1" "$2"; }
 
 for clip in testkit/clips/6x6_nishant2_handheld_fast.mp4 testkit/clips/6x6_nishant3_static_then_move.mp4; do
   name="$(basename "$clip")"
-  adb push "$clip" "/sdcard/Download/$name" >/dev/null
-  run_dump official "" "$clip" "$name"
-  run_dump minimal "$PWD/opencv-minimal-4.14.0.aar" "$clip" "$name"
-  if cmp -s "parity-out/official-$name.txt" "parity-out/minimal-$name.txt"; then
-    echo "IDENTIQUE: $name"
+
+  # Installation de l'officiel + dossier lisible par l'app, puis copie de la vidéo.
+  ./gradlew --max-workers=3 :app:assembleDebug :app:assembleDebugAndroidTest >/dev/null
+  adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
+  adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
+  adb shell mkdir -p "$REMOTE_DIR"
+  adb push "$clip" "$REMOTE_DIR/$name" >/dev/null
+  adb shell ls -l "$REMOTE_DIR/$name"
+
+  # Témoin : officiel deux fois.
+  run_dump official "" "$name" "official1-$name.txt"
+  run_dump official "" "$name" "official2-$name.txt"
+  if cmp -s "parity-out/official1-$name.txt" "parity-out/official2-$name.txt"; then
+    echo "TÉMOIN IDENTIQUE: $name (officiel vs officiel)"
+  else
+    echo "TÉMOIN NON DÉTERMINISTE: $name" >&2
+    if ! maxdiff "parity-out/official1-$name.txt" "parity-out/official2-$name.txt"; then
+      echo "STRUCTURE DIFFÉRENTE ENTRE DEUX PASSAGES OFFICIELS: $name" >&2
+    fi
+    exit 1
+  fi
+
+  run_dump minimal "$PWD/opencv-minimal-4.14.0.aar" "$name" "minimal-$name.txt"
+  if cmp -s "parity-out/official1-$name.txt" "parity-out/minimal-$name.txt"; then
+    echo "IDENTIQUE (bit à bit): $name (officiel vs réduit)"
   else
     echo "ÉCART DE DÉTECTION: $name" >&2
-    diff -u "parity-out/official-$name.txt" "parity-out/minimal-$name.txt" | head -120 >&2 || true
+    maxdiff "parity-out/official1-$name.txt" "parity-out/minimal-$name.txt" >&2 || true
+    diff -u "parity-out/official1-$name.txt" "parity-out/minimal-$name.txt" | head -120 >&2 || true
     exit 1
   fi
 done
 
 echo "Tests instrumentés complets avec l'AAR réduit…"
 ./gradlew --max-workers=3 -PmagicOpencvAar="$PWD/opencv-minimal-4.14.0.aar" connectedDebugAndroidTest
-echo "OK: parité des détections et tests instrumentés verts avec l'AAR OpenCV réduit."
+echo "OK: témoin déterministe, parité des détections bit à bit et tests instrumentés verts avec l'AAR OpenCV réduit."

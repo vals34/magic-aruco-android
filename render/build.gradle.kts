@@ -28,7 +28,9 @@ android {
 
 dependencies {
     api(project(":vision"))
-    implementation(libs.opencv)
+    // Même remplacement que :app pour la preuve de parité (sinon l'officiel revient par :render).
+    val magicOpencvAar: String? = providers.gradleProperty("magicOpencvAar").orNull
+    if (magicOpencvAar != null) implementation(files(magicOpencvAar)) else implementation(libs.opencv)
     implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.media3.effect)
     implementation(libs.androidx.media3.common)

@@ -36,9 +36,15 @@ class OpencvParityDumpTest {
                 .report
         }
         val track = report.track
+        val detectedMarkers = track.frames.sumOf { f -> f.markers.count { it.source.name == "DETECTED" } }
+        val totalMarkers = track.frames.sumOf { it.markers.size }
         val sb = StringBuilder()
         sb.append("frames=").append(track.frames.size)
-            .append(" size=").append(track.width).append('x').append(track.height).append('\n')
+            .append(" size=").append(track.width).append('x').append(track.height)
+            .append(" markers=").append(detectedMarkers)
+            .append(" markersAll=").append(totalMarkers).append('\n')
+        assertTrue("trop peu d'images analysées : ${track.frames.size}", track.frames.size >= 10)
+        assertTrue("trop peu de marqueurs détectés : $detectedMarkers", detectedMarkers >= 5)
         for ((fi, f) in track.frames.withIndex()) {
             sb.append(fi).append(':').append(f.ptsUs)
             for (m in f.markers.sortedBy { it.id }) {
