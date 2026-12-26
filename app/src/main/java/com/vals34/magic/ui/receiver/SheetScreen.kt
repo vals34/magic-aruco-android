@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.vals34.magic.sheet.SheetLayout
 import com.vals34.magic.ui.components.InfoCard
@@ -31,7 +32,8 @@ fun SheetScreen(
     onBack: () -> Unit,
 ) {
     ScreenScaffold("Feuille de marqueurs", onBack = onBack) {
-        Text("A4, 4 marqueurs ArUco 6x6 (ID 0 à 3). Côté du carré noir recommandé : ${SheetLayout.RECOMMENDED_SIDE_CM.toInt()} cm.", style = MaterialTheme.typography.bodyMedium)
+        Text("A4, 4 marqueurs ArUco 6x6 (Marqueur 1 à Marqueur 4). Côté du carré noir recommandé : ${SheetLayout.RECOMMENDED_SIDE_CM.toInt()} cm.", style = MaterialTheme.typography.bodyMedium)
+        Text(com.vals34.magic.OLD_SHEET_LEGEND, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("sheet-old-legend"))
         SheetPreview(bits)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             Button(onClick = onExport, modifier = Modifier.weight(1f)) { Text("Enregistrer le PDF") }

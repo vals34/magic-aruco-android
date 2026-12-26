@@ -5,7 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -31,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +74,7 @@ fun SlotsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SlotCard(
     s: SlotConfig,
@@ -85,8 +91,27 @@ private fun SlotCard(
         }
         if (!s.enabled) return@InfoCard
         Text("Marqueur", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (id in MarkerSheet.DEFAULT_IDS) FilterChip(selected = s.markerId == id, onClick = { onUpdate(s.copy(markerId = id)) }, label = { Text("ID $id") })
+        Text(
+            if (s.markerId == s.slot) "Marqueur de cet emplacement : ${com.vals34.magic.markerLabel(s.slot)}"
+            else "Marqueur choisi : ${com.vals34.magic.markerLabel(s.markerId)} (au lieu de ${com.vals34.magic.markerLabel(s.slot)} pour l'emplacement ${s.slot + 1}). Sur la télécommande : bouton ${s.slot + 1}.",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.testTag("slot-marker-${s.slot}"),
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (id in MarkerSheet.DEFAULT_IDS) {
+                FilterChip(
+                    selected = s.markerId == id,
+                    onClick = { onUpdate(s.copy(markerId = id)) },
+                    label = { Text("${id + 1}") },
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics { contentDescription = com.vals34.magic.markerLabel(id) }
+                        .testTag("slot-${s.slot}-marker-${id + 1}"),
+                )
+            }
         }
         if (summary != null) {
             val q = summary.forMarker(s.markerId)

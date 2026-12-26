@@ -25,7 +25,7 @@ class EmitterViewModelTest {
 
     private fun vm(deps: FakeDeps = FakeDeps(tmp.newFolder())): Pair<FakeDeps, EmitterViewModel> {
         var n = 0
-        return deps to EmitterViewModel(deps) { "id${++n}" }
+        return deps to EmitterViewModel(deps, newId = { "id${++n}" })
     }
 
     @Test

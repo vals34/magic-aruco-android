@@ -129,7 +129,7 @@ fun RecordOverlay(
                         val side = detected[id]
                         val small = side != null && side < MIN_LIVE_SIDE_PX
                         Dot(if (side == null) Bad else if (small) Warn else Ok)
-                        Text(if (small) "ID $id trop petit" else "ID $id", color = Color.White)
+                        Text(if (small) "${com.vals34.magic.markerLabel(id)} trop petit" else com.vals34.magic.markerLabel(id), color = Color.White)
                     }
                 }
             }

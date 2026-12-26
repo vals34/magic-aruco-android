@@ -482,6 +482,17 @@ private fun EmitterRoute(deps: MagicDeps, dim: Boolean, onSettings: () -> Unit, 
     )
     val ui by vm.ui.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) vm.onStop()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            vm.onStop()
+        }
+    }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let(vm::connectQr) }
     LaunchedEffect(ui.receiver) { if (ui.receiver == ReceiverStatus.Ready) vibrate(ctx) }
     if (!ui.connected) {
@@ -499,6 +510,7 @@ private fun EmitterRoute(deps: MagicDeps, dim: Boolean, onSettings: () -> Unit, 
         EmitterInputScreen(
             ui, onSlot = vm::selectSlot, onCard = vm::pickCard, onText = vm::setText, onNumber = vm::setNumber,
             onSend = vm::send, onReplay = vm::replay, onReset = vm::reset, onSettings = onSettings, dim = dim,
+            onCancelAutoSend = vm::cancelAutoSend,
         )
     }
 }

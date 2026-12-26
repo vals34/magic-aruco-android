@@ -106,6 +106,20 @@ fun SettingsScreen(
             }
         }
         InfoCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Envoi automatique de la carte", modifier = Modifier.weight(1f))
+                Switch(
+                    checked = settings.autoSendCard,
+                    onCheckedChange = { v -> onSettings { it.copy(autoSendCard = v) } },
+                    modifier = Modifier.testTag("set-auto-send"),
+                )
+            }
+            Text(
+                "Quand une seule carte est choisie, l'envoi part après 2 secondes. Un grand bouton « Annuler » permet d'arrêter avant.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        InfoCard {
             Text("SMS de secours (récepteur)", style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(
                 value = settings.smsAllowlist, onValueChange = onAllowlist, modifier = Modifier.fillMaxWidth(),

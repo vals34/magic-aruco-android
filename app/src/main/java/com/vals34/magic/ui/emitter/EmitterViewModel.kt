@@ -10,6 +10,7 @@ import com.vals34.magic.link.PredictionRules
 import com.vals34.magic.link.ReceiverStatus
 import com.vals34.magic.link.SlotContent
 import com.vals34.magic.overlay.Cards
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,22 +31,48 @@ data class EmitterUi(
     val receiver: ReceiverStatus? = null,
     /** Le dernier rendu a échoué (posé par ReceiverStatus.Error, effacé quand un renvoi est accepté). */
     val renderFailed: Boolean = false,
+    /** Temps restant estimé pendant un rendu (« 7 s », « Presque prêt »…), null sinon. */
+    val eta: String? = null,
+    /** Décompte d'envoi automatique de carte (ms restantes), null si aucun décompte. */
+    val autoSendRemainingMs: Long? = null,
 ) {
     val connected get() = link is LinkState.Connected
     val canSend get() = connected && contents.isNotEmpty() && delivery != Delivery.SENDING
 }
 
 /** Téléphone discret : appairage, saisie rapide, envoi, suivi du récepteur, rejouer / remettre à zéro. */
-class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { PredictionRules.newId() }) : ViewModel() {
+class EmitterViewModel(
+    deps: MagicDeps,
+    private val newId: () -> String = { PredictionRules.newId() },
+    private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
+) : ViewModel() {
     private val endpoint = deps.emitterEndpoint()
     private val parse = deps::parsePairing
+    private val settings = deps.settings
     private val _ui = MutableStateFlow(EmitterUi())
     val ui: StateFlow<EmitterUi> = _ui.asStateFlow()
 
+    // Suivi du temps restant de rendu (émetteur seulement).
+    private var renderStartMs: Long? = null
+    private var lastShownSeconds: Int? = null
+    private var lastRenderMs: Long? = settings.settings.value.lastRenderMs
+    // Décompte d'envoi automatique de carte (2 s).
+    private var autoSendJob: kotlinx.coroutines.Job? = null
+
     init {
-        viewModelScope.launch { endpoint.state.collect { s -> _ui.update { it.copy(link = s) } } }
+        viewModelScope.launch {
+            endpoint.state.collect { s ->
+                _ui.update { it.copy(link = s) }
+                if (s !is LinkState.Connected) {
+                    cancelAutoSend()
+                    resetEta()
+                }
+            }
+        }
         viewModelScope.launch {
             endpoint.receiverStatus.collect { s ->
+                val etaUpdate = etaFor(s)
                 _ui.update {
                     it.copy(
                         receiver = s,
@@ -54,10 +81,56 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
                             is ReceiverStatus.Rendering, ReceiverStatus.Ready, ReceiverStatus.Playing -> false
                             else -> it.renderFailed
                         },
+                        eta = etaUpdate,
                     )
                 }
             }
         }
+    }
+
+    private fun etaFor(s: ReceiverStatus): String? {
+        val t = now()
+        return when (s) {
+            is ReceiverStatus.Rendering -> {
+                val start = renderStartMs ?: t.also { renderStartMs = it }
+                val res = RenderEta.estimate(
+                    elapsedMs = (t - start).coerceAtLeast(0L),
+                    fraction = s.fraction,
+                    lastRenderMs = lastRenderMs,
+                    previousSeconds = lastShownSeconds,
+                )
+                lastShownSeconds = res.seconds
+                res.text
+            }
+            ReceiverStatus.Ready -> {
+                renderStartMs?.let { start ->
+                    val duration = (t - start).coerceAtLeast(0L)
+                    lastRenderMs = duration
+                    persistLastRender(duration)
+                }
+                renderStartMs = null
+                lastShownSeconds = null
+                null
+            }
+            is ReceiverStatus.Error, ReceiverStatus.Playing, ReceiverStatus.Idle -> {
+                renderStartMs = null
+                lastShownSeconds = null
+                null
+            }
+        }
+    }
+
+    /** Écriture hors du fil principal : durée du dernier rendu conservée entre deux lancements. */
+    private fun persistLastRender(durationMs: Long) {
+        viewModelScope.launch(ioDispatcher) {
+            settings.update { it.copy(lastRenderMs = durationMs) }
+        }
+    }
+
+    private fun resetEta() {
+        renderStartMs = null
+        lastShownSeconds = null
+        _ui.update { if (it.eta != null) it.copy(eta = null) else it }
     }
 
     fun connectQr(payload: String) {
@@ -90,9 +163,23 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
 
     fun selectSlot(slot: Int) = _ui.update { it.copy(selectedSlot = slot.coerceIn(0, 3)) }
 
-    fun pickCard(code: String) = put(ContentType.CARD, Cards.normalize(code))
-    fun setText(text: String) = put(ContentType.TEXT, text.filterNot { it.isISOControl() }.take(MAX_TEXT))
-    fun setNumber(n: String) = put(ContentType.NUMBER, n.filter { it.isDigit() || it == '-' || it == ',' || it == '.' }.take(12))
+    fun pickCard(code: String) {
+        put(ContentType.CARD, Cards.normalize(code))
+        val only = _ui.value.contents.values.singleOrNull()
+        val auto = settings.settings.value.autoSendCard
+        if (auto && only != null && only.type == ContentType.CARD && _ui.value.connected) startAutoSend()
+        else cancelAutoSend()
+    }
+
+    fun setText(text: String) {
+        put(ContentType.TEXT, text.filterNot { it.isISOControl() }.take(MAX_TEXT))
+        cancelAutoSend()
+    }
+
+    fun setNumber(n: String) {
+        put(ContentType.NUMBER, n.filter { it.isDigit() || it == '-' || it == ',' || it == '.' }.take(12))
+        cancelAutoSend()
+    }
 
     private fun put(type: ContentType, value: String) = _ui.update {
         val slot = it.selectedSlot
@@ -100,9 +187,45 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
         it.copy(contents = next)
     }
 
-    fun clearSlot() = _ui.update { it.copy(contents = it.contents - it.selectedSlot) }
+    fun clearSlot() {
+        _ui.update { it.copy(contents = it.contents - it.selectedSlot) }
+        cancelAutoSend()
+    }
+
+    /** Décompte de 2 s pour l'envoi automatique d'une carte : grand bouton « Annuler » côté écran. */
+    private fun startAutoSend() {
+        autoSendJob?.cancel()
+        _ui.update { it.copy(autoSendRemainingMs = AUTO_SEND_MS) }
+        autoSendJob = viewModelScope.launch {
+            var remaining = AUTO_SEND_MS
+            while (remaining > 0) {
+                val step = minOf(100L, remaining)
+                delay(step)
+                remaining -= step
+                if (remaining > 0) _ui.update { it.copy(autoSendRemainingMs = remaining) }
+            }
+            autoSendJob = null
+            _ui.update { it.copy(autoSendRemainingMs = null) }
+            sendInternal()
+        }
+    }
+
+    /** Annule le décompte en cours (bouton « Annuler », changement de carte, sortie d'écran, coupure). */
+    fun cancelAutoSend() {
+        autoSendJob?.cancel()
+        autoSendJob = null
+        if (_ui.value.autoSendRemainingMs != null) _ui.update { it.copy(autoSendRemainingMs = null) }
+    }
+
+    /** Appelé quand l'écran quitte le premier plan ou est quitté : le décompte s'annule. */
+    fun onStop() = cancelAutoSend()
 
     fun send() {
+        cancelAutoSend()
+        sendInternal()
+    }
+
+    private fun sendInternal() {
         val s = _ui.value
         if (!s.canSend) return
         val normalized = s.contents.values.sortedBy { it.slot }.map { sc ->
@@ -131,12 +254,16 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
 
     private fun deliver(p: Prediction) {
         val previousFailed = _ui.value.renderFailed
+        // Nouveau rendu : l'estimation repart de zéro (la durée du dernier rendu est conservée).
+        renderStartMs = null
+        lastShownSeconds = null
         // Remis à false AVANT l'envoi : une erreur qui arrive pendant l'envoi reste vraie.
         _ui.update {
             it.copy(
                 delivery = Delivery.SENDING,
                 deliveryError = null,
                 renderFailed = false,
+                eta = null,
             )
         }
         viewModelScope.launch {
@@ -159,6 +286,7 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
 
     companion object {
         const val MAX_TEXT = 40
+        const val AUTO_SEND_MS = 2_000L
 
         /**
          * Message clair pour le magicien : ce qui ne va pas et quoi faire.
