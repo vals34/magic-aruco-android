@@ -98,6 +98,11 @@ jobs:
           cp built-aar/AndroidManifest.xml aar/AndroidManifest.xml
           if [ -d built-aar/res ]; then cp -r built-aar/res aar/res; fi
           if [ -f built-aar/R.txt ]; then cp built-aar/R.txt aar/R.txt; fi
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            if [ -f "built-aar/jni/$abi/libc++_shared.so" ]; then
+              cp "built-aar/jni/$abi/libc++_shared.so" "aar/jni/$abi/libc++_shared.so"
+            fi
+          done
           (cd aar && zip -q -r ../opencv-minimal-unsigned.aar .)
           ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
           "$ZIPALIGN" -P 16 -f 4 opencv-minimal-unsigned.aar opencv-minimal-4.14.0.aar

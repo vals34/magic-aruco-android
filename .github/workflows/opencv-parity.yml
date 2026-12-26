@@ -35,6 +35,22 @@ jobs:
         run: |
           set -euo pipefail
           echo "abb812c895fc66ffa2b2a06ddd1a3cc773a7fe4fff5947c7f37b46750a563011  opencv-minimal-4.14.0.aar" | sha256sum -c -
+      - name: Ajouter libc++_shared.so (présent dans l'AAR officiel, oublié dans l'AAR réduit)
+        run: |
+          set -euo pipefail
+          OFF_AAR="$PWD/official-opencv-4.14.0.aar"
+          MIN_AAR="$PWD/opencv-minimal-4.14.0.aar"
+          RUNTIME_AAR="$PWD/opencv-minimal-4.14.0-runtime.aar"
+          curl -fsSL -o "$OFF_AAR" https://repo1.maven.org/maven2/org/opencv/opencv/4.14.0/opencv-4.14.0.aar
+          mkdir -p min-aar off-x
+          (cd min-aar && jar xf "$MIN_AAR")
+          (cd off-x && jar xf "$OFF_AAR")
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            cp "off-x/jni/$abi/libc++_shared.so" "min-aar/jni/$abi/libc++_shared.so"
+          done
+          (cd min-aar && zip -q -r "$RUNTIME_AAR" .)
+          echo "AAR runtime (réduit + libc++_shared) : $(stat -c %s "$RUNTIME_AAR") octets, sha256 $(sha256sum "$RUNTIME_AAR" | cut -d' ' -f1)"
+          jar tf "$RUNTIME_AAR" | grep -c "libc++_shared"
       - name: Activer KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

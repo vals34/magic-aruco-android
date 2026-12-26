@@ -5,8 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vals34.magic.render.AndroidBaseVideoAnalyzer
 import com.vals34.magic.render.AnalysisProgress
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertTrue
@@ -16,8 +15,9 @@ import java.io.File
 
 /**
  * Point 8 : comparaison des détections entre l'AAR OpenCV officiel et l'AAR réduit, même code,
- * sur une vraie vidéo poussée sur l'émulateur. Écrit un dump déterministe (bits exacts des coins,
- * identifiants, sources, opacités, gains) que le workflow compare octet pour octet.
+ * sur une vraie vidéo poussée dans le dossier interne de l'app (lisible sur API 29 et 30).
+ * Écrit un dump déterministe (bits exacts des coins, identifiants, sources, opacités, gains)
+ * que le workflow compare octet pour octet.
  */
 @RunWith(AndroidJUnit4::class)
 class OpencvParityDumpTest {
@@ -25,17 +25,24 @@ class OpencvParityDumpTest {
     fun dumpDetectionParity() = runBlocking {
         val inst = InstrumentationRegistry.getInstrumentation()
         val args = InstrumentationRegistry.getArguments()
-        val clipPath = args.getString("clipPath") ?: error("argument clipPath manquant")
+        val clipArg = args.getString("clipPath") ?: error("argument clipPath manquant")
         val dumpName = args.getString("dumpName") ?: "opencv-parity.txt"
         val ctx = inst.targetContext
-        val report = withTimeout(600_000) {
+        val clip = if (clipArg.startsWith("/")) File(clipArg) else File(ctx.filesDir, clipArg)
+        assertTrue("vidéo absente : $clip", clip.isFile)
+        var trackData: com.vals34.magic.vision.TrackData? = null
+        withTimeout(600_000) {
             AndroidBaseVideoAnalyzer(ctx)
-                .analyze(Uri.fromFile(File(clipPath)))
-                .filterIsInstance<AnalysisProgress.Done>()
-                .first()
-                .report
+                .analyze(Uri.fromFile(clip))
+                .collect { ev ->
+                    when (ev) {
+                        is AnalysisProgress.Done -> trackData = ev.report.track
+                        is AnalysisProgress.Failed -> throw AssertionError("Analyse échouée", ev.error)
+                        else -> {}
+                    }
+                }
         }
-        val track = report.track
+        val track = trackData ?: error("analyse terminée sans Done")
         val detectedMarkers = track.frames.sumOf { f -> f.markers.count { it.source.name == "DETECTED" } }
         val totalMarkers = track.frames.sumOf { it.markers.size }
         val sb = StringBuilder()
@@ -55,7 +62,7 @@ class OpencvParityDumpTest {
             }
             sb.append('\n')
         }
-        val out = File(ctx.getExternalFilesDir(null), dumpName)
+        val out = File(ctx.filesDir, dumpName)
         out.writeText(sb.toString())
         assertTrue("dump trop court", out.length() > 100)
     }

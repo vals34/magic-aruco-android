@@ -6,7 +6,17 @@
 # - puis tests instrumentés complets avec l'AAR réduit.
 set -euo pipefail
 mkdir -p parity-out
-REMOTE_DIR=/sdcard/Android/data/com.vals34.magic/files
+MIN_AAR="${MIN_AAR:-$PWD/opencv-minimal-4.14.0-runtime.aar}"
+test -f "$MIN_AAR"
+
+# Met la vidéo dans le dossier INTERNE de l'app (run-as, app debug) : lisible sur API 29 et 30.
+install_clip() {
+  local clip="$1" name="$2"
+  adb push "$clip" "/data/local/tmp/$name" >/dev/null
+  adb exec-out cat "/data/local/tmp/$name" | adb shell "run-as com.vals34.magic sh -c 'mkdir -p files && cat > files/$name'"
+  adb shell rm -f "/data/local/tmp/$name"
+  adb shell run-as com.vals34.magic ls -l "files/$name"
+}
 
 run_dump() {
   local variant="$1" aar_prop="$2" name="$3" out="$4"
@@ -18,17 +28,16 @@ run_dump() {
   test -f app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
   adb install -r "$debug_apk" >/dev/null
   adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
-  adb shell mkdir -p "$REMOTE_DIR"
   local libhash
   libhash="$(unzip -p "$debug_apk" lib/x86_64/libopencv_java4.so | sha256sum | cut -d' ' -f1)"
   echo "$libhash" > "parity-out/$out.libsha"
   echo "$variant $name : libopencv dans l'APK = $libhash"
-  adb shell rm -f "$REMOTE_DIR/$out"
+  adb shell run-as com.vals34.magic rm -f "files/$out"
   rm -f "parity-out/$out"
   local instr
   instr="$(adb shell am instrument -w \
     -e class com.vals34.magic.OpencvParityDumpTest \
-    -e clipPath "$REMOTE_DIR/$name" \
+    -e clipPath "$name" \
     -e dumpName "$out" \
     com.vals34.magic.test/androidx.test.runner.AndroidJUnitRunner 2>&1 || true)"
   printf '%s\n' "$instr"
@@ -36,7 +45,7 @@ run_dump() {
     echo "ÉCHEC : am instrument n'a pas rendu 'OK (1 test)' ($variant $name)" >&2
     exit 1
   fi
-  adb pull "$REMOTE_DIR/$out" "parity-out/$out" >/dev/null
+  adb exec-out run-as com.vals34.magic cat "files/$out" > "parity-out/$out"
   test -s "parity-out/$out"
   local header; header="$(head -1 "parity-out/$out")"
   local frames markers
@@ -94,15 +103,13 @@ maxdiff() { python3 -c "$MAXDIFF_PY" "$1" "$2"; }
 for clip in testkit/clips/6x6_nishant2_handheld_fast.mp4 testkit/clips/6x6_nishant3_static_then_move.mp4; do
   name="$(basename "$clip")"
 
-  # Installation de l'officiel + dossier lisible par l'app, puis copie de la vidéo.
+  # Installation de l'officiel + dossier interne de l'app, puis copie de la vidéo.
   ./gradlew --max-workers=3 :app:assembleDebug :app:assembleDebugAndroidTest >/dev/null
   test -f app/build/outputs/apk/debug/app-x86_64-debug.apk
   test -f app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
   adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk >/dev/null
   adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
-  adb shell mkdir -p "$REMOTE_DIR"
-  adb push "$clip" "$REMOTE_DIR/$name" >/dev/null
-  adb shell ls -l "$REMOTE_DIR/$name"
+  install_clip "$clip" "$name"
 
   # Témoin : officiel deux fois.
   run_dump official "" "$name" "official1-$name.txt"
@@ -117,7 +124,7 @@ for clip in testkit/clips/6x6_nishant2_handheld_fast.mp4 testkit/clips/6x6_nisha
     exit 1
   fi
 
-  run_dump minimal "$PWD/opencv-minimal-4.14.0.aar" "$name" "minimal-$name.txt"
+  run_dump minimal "$MIN_AAR" "$name" "minimal-$name.txt"
   if [ "$(cat "parity-out/official1-$name.txt.libsha")" = "$(cat "parity-out/minimal-$name.txt.libsha")" ]; then
     echo "ÉCHEC : même libopencv_java4.so dans les APK officiel et réduit ($name)" >&2
     exit 1
@@ -133,5 +140,5 @@ for clip in testkit/clips/6x6_nishant2_handheld_fast.mp4 testkit/clips/6x6_nisha
 done
 
 echo "Tests instrumentés complets avec l'AAR réduit…"
-./gradlew --max-workers=3 -PmagicOpencvAar="$PWD/opencv-minimal-4.14.0.aar" connectedDebugAndroidTest
+./gradlew --max-workers=3 -PmagicOpencvAar="$MIN_AAR" connectedDebugAndroidTest
 echo "OK: témoin déterministe, parité des détections bit à bit et tests instrumentés verts avec l'AAR OpenCV réduit."
