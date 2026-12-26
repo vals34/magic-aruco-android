@@ -38,16 +38,30 @@ wait_displayed() {
 diag() {
   adb logcat -d > release-smoke-logcat.txt 2>/dev/null || true
   {
+    echo "== WINDOW MAIN"
+    adb shell dumpsys window windows 2>&1 | grep -A35 "com.vals34.magic/com.vals34.magic.ui.MainActivity" | head -50 || true
     echo "== ACTIVITIES"
     adb shell dumpsys activity activities 2>&1 | grep -E "mResumedActivity|topResumedActivity|ActivityRecord|state=|visible=|TaskRecord" | head -80 || true
     echo "== WINDOWS"
     adb shell dumpsys window windows 2>&1 | grep -E "mCurrentFocus|mFocusedApp|Window #|isVisible|mHasSurface" | head -80 || true
-    echo "== TOP"
-    adb shell dumpsys activity top 2>&1 | head -60 || true
-    echo "== THREADS"
+    echo "== PID"
     adb shell pidof com.vals34.magic 2>&1 || true
-    adb shell top -b -n 1 -o PID,TID,CPU%,RES,NAME 2>/dev/null | head -25 || true
   } > release-smoke-diag.txt
+  # Java stack de l'application (thread principal) si possible.
+  pid="$(adb shell pidof com.vals34.magic 2>/dev/null | tr -d '\r')"
+  if [ -n "$pid" ]; then
+    adb root >/dev/null 2>&1 || true
+    sleep 2
+    adb shell "kill -3 $pid" >/dev/null 2>&1 || true
+    sleep 3
+    {
+      echo "== ANR DIR"
+      adb shell ls -l /data/anr 2>&1 || true
+      echo "== TRACES"
+      adb shell cat /data/anr/traces.txt 2>&1 || true
+    } > release-smoke-traces.txt
+  fi
+  adb exec-out screencap -p > release-smoke-screen.png 2>/dev/null || true
 }
 
 adb logcat -c
