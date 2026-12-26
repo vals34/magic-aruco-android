@@ -67,6 +67,11 @@ diag() {
 adb logcat -c
 adb shell am start -n com.vals34.magic/.ui.GalleryActivity
 if ! wait_displayed GalleryActivity 45; then diag; exit 1; fi
+# Retour à l'accueil avant d'ouvrir « ctl » : Android 10 n'émet pas la ligne Displayed
+# quand on démarre une activité dans une autre tâche par-dessus une tâche de l'appli déjà
+# affichée (la fenêtre est pourtant HAS_DRAWN et visible, cf. diag).
+adb shell input keyevent KEYCODE_HOME
+sleep 2
 adb shell am start -n com.vals34.magic/.ui.MainActivity
 if ! wait_displayed MainActivity 45; then diag; exit 1; fi
 if ! adb shell pidof com.vals34.magic >/dev/null 2>&1; then
