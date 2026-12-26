@@ -13,7 +13,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -27,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.vals34.magic.data.AppSettings
 import com.vals34.magic.data.Role
+import com.vals34.magic.show.CrashLog
 import com.vals34.magic.ui.components.InfoCard
 import com.vals34.magic.ui.components.ScreenScaffold
 
@@ -50,6 +54,9 @@ fun SettingsScreen(
     var confirm by remember { mutableStateOf(false) }
     var newCode by remember { mutableStateOf("") }
     var codeMessage by remember { mutableStateOf<String?>(null) }
+    var crashMessage by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     ScreenScaffold("Réglages", onBack = onBack) {
         // Code PIN de la Galerie : visible quel que soit le rôle, en premier dans les réglages.
         InfoCard {
@@ -151,6 +158,26 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
             )
             OutlinedButton(onClick = onBattery) { Text("Ouvrir les réglages batterie") }
+        }
+        InfoCard {
+            Text("Plantage", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Copie le dernier rapport de plantage pour le montrer au technicien. Rien n'est envoyé sur Internet.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(
+                onClick = {
+                    val txt = CrashLog.read(ctx)
+                    if (txt != null) {
+                        clipboard.setText(AnnotatedString(txt))
+                        crashMessage = "Dernier rapport copié."
+                    } else {
+                        crashMessage = "Aucun plantage enregistré."
+                    }
+                },
+                modifier = Modifier.testTag("copy-last-crash"),
+            ) { Text("Copier le dernier rapport") }
+            crashMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
         InfoCard {
             Text("Projet", style = MaterialTheme.typography.titleSmall)

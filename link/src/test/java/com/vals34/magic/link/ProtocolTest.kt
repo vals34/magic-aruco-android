@@ -56,6 +56,30 @@ class ProtocolTest {
             }
     }
 
+    @Test
+    fun oldStatusWithoutReportStillDecodes() {
+        // Ancien format (0.7.0) : pas de champ "report" dans le statut d'erreur.
+        val unsigned = LinkProtocol.json.encodeToString(
+            Envelope.serializer(),
+            Envelope(t = FrameType.STATUS, status = ReceiverStatus.Error("disque plein"), sid = "s", seq = 1),
+        ).replace(",\"report\":\"\"", "")
+        val line = unsigned.dropLast(1) + ",\"sig\":\"" + LinkCrypto.hmacB64(secret, unsigned) + "\"}"
+        val env = LinkProtocol.decode(line, secret)!!
+        assertEquals(ReceiverStatus.Error("disque plein"), env.status)
+    }
+
+    @Test
+    fun reportTravelsAndIsBounded() {
+        val withReport = ReceiverStatus.Error("rendu impossible", "Rapport\nÉtape : rendu")
+        val line = LinkProtocol.encode(Envelope(t = FrameType.STATUS, status = withReport, sid = "s", seq = 2), secret)
+        assertEquals(withReport, LinkProtocol.decode(line, secret)!!.status)
+        val tooLong = ReceiverStatus.Error("m", "x".repeat(2000))
+        val line2 = LinkProtocol.encode(Envelope(t = FrameType.STATUS, status = tooLong, sid = "s", seq = 2), secret)
+        val decoded = LinkProtocol.decode(line2, secret)!!.status as ReceiverStatus.Error
+        assertEquals(ReceiverStatus.Error.MAX_REPORT_CHARS, decoded.report.length)
+        assertEquals("m", decoded.message)
+    }
+
     @Test(expected = LineTooLongException::class)
     fun lineReaderBoundsInput() {
         LineReader(ByteArrayInputStream(ByteArray(10_000) { 'a'.code.toByte() }), 4096).readLine()

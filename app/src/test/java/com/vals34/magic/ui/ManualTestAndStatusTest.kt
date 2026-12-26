@@ -19,6 +19,9 @@ import com.vals34.magic.link.PredictionRules
 import com.vals34.magic.link.ReceiverStatus
 import com.vals34.magic.link.SlotContent
 import com.vals34.magic.show.ShowState
+import com.vals34.magic.ui.emitter.Delivery
+import com.vals34.magic.ui.emitter.EmitterInputScreen
+import com.vals34.magic.ui.emitter.EmitterUi
 import com.vals34.magic.ui.emitter.EmitterViewModel
 import com.vals34.magic.ui.receiver.ManualTestScreen
 import com.vals34.magic.ui.receiver.ShowScreen
@@ -105,6 +108,62 @@ class ManualTestAndStatusTest {
         assertNotNull(p)
         assertEquals(listOf(SlotContent(0, ContentType.TEXT, "Paris")), p!!.slots)
         assertEquals(null, PredictionRules.validate(p))
+    }
+
+    @Test
+    fun showFailedStaysNeutralUntilTapThenOffersRetryAndCancel() {
+        assertEquals("• En attente", showStatusLabel(ShowState.Failed("p", "disque plein"), connected = true))
+        var retried = 0
+        var reset = 0
+        compose.setContent {
+            MagicTheme {
+                ShowScreen(
+                    ShowUi(link = LinkState.Connected("émetteur"), show = ShowState.Failed("p", "disque plein")),
+                    { null }, onReset = { reset++ }, onRetry = { retried++ }, onExit = {},
+                ) {}
+            }
+        }
+        // Écran noir neutre : pas de détail ni de mot « Erreur » avant de toucher.
+        compose.onNodeWithText("disque plein").assertDoesNotExist()
+        compose.onNodeWithText("• En attente").assertIsDisplayed()
+        compose.onNodeWithText("Erreur", substring = true).assertDoesNotExist()
+        compose.onRoot().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("disque plein").assertIsDisplayed()
+        compose.onNodeWithTag("show-retry").performClick()
+        compose.onNodeWithTag("show-cancel").performClick()
+        compose.waitForIdle()
+        assertEquals(1, retried)
+        assertEquals(1, reset)
+    }
+
+    @Test
+    fun emitterErrorPanelShowsCauseReplayAndReport() {
+        var replays = 0
+        val p = Prediction("p", listOf(SlotContent(0, ContentType.TEXT, "Paris")))
+        val ui = EmitterUi(
+            link = LinkState.Connected("récepteur"),
+            contents = mapOf(0 to p.slots[0]),
+            delivery = Delivery.RECEIVED,
+            lastSent = p,
+            receiver = ReceiverStatus.Error("Pas de vidéo de base", "Rapport Magic ArUco\nÉtape : rendu"),
+        )
+        compose.setContent {
+            MagicTheme(dim = true) {
+                EmitterInputScreen(
+                    ui, onSlot = {}, onCard = {}, onText = {}, onNumber = {}, onSend = {},
+                    onReplay = { replays++ }, onReset = {}, onSettings = {}, dim = true,
+                )
+            }
+        }
+        compose.onNodeWithTag("emitter-error-panel").assertIsDisplayed()
+        compose.onNodeWithTag("emitter-error-cause").assertIsDisplayed()
+        compose.onNodeWithTag("emitter-retry").performClick()
+        compose.waitForIdle()
+        assertEquals(1, replays)
+        compose.onNodeWithTag("emitter-copy-report").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Rapport copié").assertExists()
     }
 
     @Test

@@ -57,6 +57,7 @@ import com.vals34.magic.ui.emitter.EmitterConnectScreen
 import com.vals34.magic.ui.emitter.EmitterInputScreen
 import com.vals34.magic.ui.emitter.EmitterViewModel
 import com.vals34.magic.ui.receiver.AnalysisScreen
+import com.vals34.magic.ui.receiver.AnalysisUi
 import com.vals34.magic.ui.receiver.ReceiverHomeScreen
 import com.vals34.magic.ui.receiver.RecordRoute
 import com.vals34.magic.ui.gallery.GalleryHost
@@ -119,6 +120,7 @@ object Routes {
     const val ANALYSIS = "analysis"
     const val SLOTS = "slots"
     const val SHOW = "show"
+    const val PREFLIGHT = "preflight"
     const val SETTINGS = "settings"
     const val MANUAL = "manual"
     const val EMITTER = "emitter"
@@ -198,6 +200,7 @@ fun MagicApp(deps: MagicDeps, entry: Entry = Entry.OPERATOR) {
                 )
             }
             composable(Routes.SHOW) { ShowRoute(deps, onManualTest = { nav.navigate(Routes.MANUAL) }) { if (!nav.popBackStack()) nav.goHome(Role.RECEIVER) } }
+            composable(Routes.PREFLIGHT) { PreflightRoute(deps, nav) }
             composable(Routes.SETTINGS) {
                 val ctx = LocalContext.current
                 val setup = setupVm(deps)
@@ -308,12 +311,59 @@ private fun ReceiverHomeRoute(deps: MagicDeps, nav: NavHostController) {
         onVideo = { nav.navigate(Routes.VIDEO) },
         onAnalysis = { nav.navigate(Routes.ANALYSIS) },
         onSlots = { nav.navigate(Routes.SLOTS) },
-        onShow = { nav.navigate(Routes.SHOW) },
+        onShow = { nav.navigate(Routes.PREFLIGHT) },
         onSettings = { nav.navigate(Routes.SETTINGS) },
         onSolo = { nav.navigate(Routes.MANUAL) },
         onGallery = {
             if (!nav.popBackStack(Routes.GALLERY, inclusive = false)) nav.navigate(Routes.GALLERY) { popUpTo(Routes.RECEIVER) { inclusive = true } }
         },
+    )
+}
+
+@Composable
+private fun PreflightRoute(deps: MagicDeps, nav: NavHostController) {
+    val setup = setupVm(deps)
+    val ui by setup.ui.collectAsStateWithLifecycle()
+    val settings by deps.settings.settings.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { setup.refresh() }
+    val endpoint = remember { deps.receiverEndpoint() }
+    val link by endpoint.state.collectAsStateWithLifecycle()
+    val summary = (ui.analysis as? AnalysisUi.Done)?.summary
+    val worst = summary?.let { s ->
+        ui.enabledSlots.map { s.forMarker(it.markerId).grade }.maxByOrNull { it.ordinal }
+    } ?: com.vals34.magic.data.Grade.GREEN
+    val (batteryPercent, charging) = remember { com.vals34.magic.device.DeviceChecks.battery(ctx) }
+    val ignores = remember { com.vals34.magic.device.DeviceChecks.ignoresBatteryOptimizations(ctx) }
+    val input = com.vals34.magic.show.PreflightInput(
+        videoReady = ui.hasBaseVideo,
+        trackReady = ui.analysis is AnalysisUi.Done,
+        trackGrade = worst,
+        freeBytes = deps.store.dir.usableSpace,
+        batteryPercent = batteryPercent,
+        charging = charging,
+        ignoresBatteryOptimizations = ignores,
+        pinEnabled = settings.askCode,
+        pinIsDefault = settings.codeMatches(com.vals34.magic.data.CodeHash.DEFAULT_CODE),
+        linkPaired = link is com.vals34.magic.link.LinkState.Connected,
+    )
+    val checks = com.vals34.magic.show.PreflightRules.evaluate(input)
+    com.vals34.magic.ui.receiver.PreflightScreen(
+        checks = checks,
+        onFix = { c ->
+            when (c.id) {
+                "video" -> nav.navigate(Routes.VIDEO)
+                "track" -> nav.navigate(Routes.ANALYSIS)
+                "storage" -> runCatching {
+                    ctx.startActivity(Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                "battery", "battery_optim" -> OemBackgroundHelper.openBatterySettings(ctx)
+                "pin" -> nav.navigate(Routes.SETTINGS)
+                "link" -> nav.navigate(Routes.SHOW)
+            }
+        },
+        onStart = { nav.navigate(Routes.SHOW) },
+        onBack = { nav.popBackStack() },
     )
 }
 

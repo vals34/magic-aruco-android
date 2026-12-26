@@ -6,6 +6,8 @@ import com.vals34.magic.MagicDeps
 import com.vals34.magic.link.LinkState
 import com.vals34.magic.link.PairingInfo
 import com.vals34.magic.link.ReceiverStatus
+import com.vals34.magic.show.ErrorReport
+import com.vals34.magic.show.FailureContext
 import com.vals34.magic.show.ShowState
 import com.vals34.magic.show.toReceiverStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,9 +50,26 @@ class ShowViewModel(private val deps: MagicDeps) : ViewModel() {
             }
         }
         viewModelScope.launch {
-            engine.state.collect { s -> runCatching { endpoint.publishStatus(s.toReceiverStatus()) } }
+            engine.state.collect { s -> runCatching { endpoint.publishStatus(statusFor(s)) } }
         }
     }
+
+    /** Statut envoyé à l'émetteur ; sur échec, joint un rapport de diagnostic borné et expurgé. */
+    private fun statusFor(s: ShowState): ReceiverStatus =
+        if (s is ShowState.Failed) {
+            val report = ErrorReport.build(
+                device = deps.deviceInfo(),
+                video = deps.videoInfo(),
+                ctx = FailureContext(
+                    step = "rendu",
+                    errorType = "Échec du rendu",
+                    message = s.message,
+                    dateIso = java.time.OffsetDateTime.now().format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME),
+                ),
+                redact = deps.redactionValues(),
+            )
+            ReceiverStatus.Error(s.message, report)
+        } else s.toReceiverStatus()
 
     /** Nouveau tour : oublie la prédiction et revient à l'écran neutre (l'appairage reste). */
     fun reset() = engine.reset()

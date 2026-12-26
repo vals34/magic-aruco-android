@@ -25,7 +25,13 @@ sealed interface ReceiverStatus {
     @Serializable @SerialName("ready") data object Ready : ReceiverStatus
     /** Ajouté par W2 : la vidéo est en cours de lecture (l'émetteur peut vibrer / se taire). */
     @Serializable @SerialName("playing") data object Playing : ReceiverStatus
-    @Serializable @SerialName("error") data class Error(val message: String) : ReceiverStatus
+    /**
+     * [report] : rapport de diagnostic facultatif (v0.8), borné à [MAX_REPORT_CHARS], absent des
+     * trames des anciennes versions (décodage avec valeur par défaut "").
+     */
+    @Serializable @SerialName("error") data class Error(val message: String, val report: String = "") : ReceiverStatus {
+        companion object { const val MAX_REPORT_CHARS = 1200 }
+    }
 }
 
 /**

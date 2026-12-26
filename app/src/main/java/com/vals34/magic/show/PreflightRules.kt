@@ -18,6 +18,8 @@ data class PreflightInput(
     /** true = l'appli est exemptée d'optimisation batterie (rien à signaler) ; false = le système peut la brider. */
     val ignoresBatteryOptimizations: Boolean = false,
     val pinIsDefault: Boolean = true,
+    /** Code PIN désactivé dans les réglages : le point code est alors OK (jamais WARN). */
+    val pinEnabled: Boolean = true,
     val linkPaired: Boolean = false,
 )
 
@@ -122,15 +124,15 @@ object PreflightRules {
             )
         }
 
-        // 6. Code PIN encore par défaut
-        checks += if (input.pinIsDefault) {
-            PreflightCheck(
+        // 6. Code PIN encore par défaut (ou désactivé dans les réglages -> OK)
+        checks += when {
+            !input.pinEnabled -> PreflightCheck("pin", "Code secret", "Le code de la Galerie est désactivé.", CheckLevel.OK)
+            input.pinIsDefault -> PreflightCheck(
                 "pin", "Code secret",
                 "Le code du dossier sécurisé est encore le code par défaut.",
                 CheckLevel.WARN, "Changer le code",
             )
-        } else {
-            PreflightCheck("pin", "Code secret", "Vous avez votre propre code.", CheckLevel.OK)
+            else -> PreflightCheck("pin", "Code secret", "Vous avez votre propre code.", CheckLevel.OK)
         }
 
         // 7. Liaison avec l'autre téléphone (non bloquante : le SMS reste possible)

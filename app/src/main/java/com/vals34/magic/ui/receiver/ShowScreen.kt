@@ -39,7 +39,8 @@ import java.io.File
 fun showStatusLabel(show: ShowState, connected: Boolean): String? = when (show) {
     ShowState.Waiting -> if (connected) "• En attente · émetteur connecté" else "• En attente de l'émetteur"
     is ShowState.Rendering -> "• Préparation…"
-    is ShowState.Failed -> "! Erreur"
+    // Échec : rien ne doit trahir le problème côté public, même texte neutre que l'attente.
+    is ShowState.Failed -> "• En attente"
     is ShowState.Ready -> null
 }
 
@@ -91,16 +92,28 @@ fun ShowScreen(
                     else -> Text("Ouverture de l'écoute…", color = Color(0xFFBDBDBD))
                 }
             }
-        } else if (details && show !is ShowState.Failed) {
+        } else if (details) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val dim = Color(0xFF8A8A8A)
                 Text(
                     when (show) {
                         is ShowState.Rendering -> "Prédiction reçue · préparation de la vidéo…"
+                        is ShowState.Failed -> "La préparation de la vidéo n'a pas abouti."
                         else -> "Émetteur connecté · en attente d'une prédiction"
                     },
                     color = dim,
                 )
+                if (show is ShowState.Failed) {
+                    Text(show.message, color = dim, modifier = Modifier.testTag("show-failed-detail"))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onRetry, modifier = Modifier.testTag("show-retry")) {
+                            Text("Réessayer", color = dim)
+                        }
+                        TextButton(onClick = onReset, modifier = Modifier.testTag("show-cancel")) {
+                            Text("Annuler", color = dim)
+                        }
+                    }
+                }
                 ui.pairing?.let { Text("Code d'appairage : ${it.code.chunked(3).joinToString(" ")}", color = dim, fontFamily = FontFamily.Monospace) }
                 if (onManualTest != null && show is ShowState.Waiting) {
                     TextButton(onClick = onManualTest, modifier = Modifier.testTag("show-manual")) { Text("Test sans émetteur", color = dim) }
@@ -112,14 +125,6 @@ fun ShowScreen(
         Row(Modifier.align(Alignment.BottomStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             showStatusLabel(show, connected)?.let {
                 Text(it, color = Color(0xFF6E6E6E), fontSize = 13.sp, modifier = Modifier.testTag("show-status"))
-            }
-        }
-        if (show is ShowState.Failed) {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Le rendu a échoué", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                Text(show.message, color = Color(0xFFBDBDBD))
-                Button(onClick = onRetry) { Text("Réessayer") }
-                OutlinedButton(onClick = onReset) { Text("Annuler la prédiction") }
             }
         }
         TextButton(onClick = onExit, modifier = Modifier.align(Alignment.TopEnd)) { Text("Quitter", color = Color(0xFF444444)) }

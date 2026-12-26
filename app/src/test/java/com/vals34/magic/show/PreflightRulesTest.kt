@@ -115,6 +115,20 @@ class PreflightRulesTest {
     }
 
     @Test
+    fun disabledPin_isOkNotWarn() {
+        val checks = PreflightRules.evaluate(allGood().copy(pinEnabled = false, pinIsDefault = true))
+        val c = checkOf(checks, "pin")
+        assertEquals(CheckLevel.OK, c.level)
+        assertTrue(PreflightRules.isShowReady(checks))
+    }
+
+    @Test
+    fun disabledPinWithoutDefaultStillOk() {
+        val checks = PreflightRules.evaluate(allGood().copy(pinEnabled = false, pinIsDefault = false))
+        assertEquals(CheckLevel.OK, checkOf(checks, "pin").level)
+    }
+
+    @Test
     fun defaultPin_isWarnWithChangeCodeAction() {
         val checks = PreflightRules.evaluate(allGood().copy(pinIsDefault = true))
         val c = checkOf(checks, "pin")

@@ -1,11 +1,13 @@
 package com.vals34.magic.data
 
 import com.vals34.magic.link.Prediction
+import com.vals34.magic.show.AtomicOutput
 import com.vals34.magic.vision.TrackCodec
 import com.vals34.magic.vision.TrackData
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -41,13 +43,14 @@ class ProjectStore(val dir: File, private val trackIo: TrackIo = VisionTrackIo) 
 
     fun hasBaseVideo(): Boolean = baseVideo.isFile && baseVideo.length() > 0
 
-    /** Remplace la vidéo de base ; l'analyse et le résultat précédents deviennent invalides. */
+    /**
+     * Remplace la vidéo de base ; l'analyse et le résultat précédents deviennent invalides.
+     * Écriture atomique (via [AtomicOutput]) : si l'import est interrompu ou vide, l'ancienne
+     * vidéo et son analyse restent intactes et l'exception est relancée.
+     */
     fun importBase(input: InputStream) {
-        val tmp = File(dir, "base.mp4.part")
-        tmp.outputStream().use { out -> input.copyTo(out) }
-        if (!tmp.renameTo(baseVideo)) {
-            tmp.copyTo(baseVideo, overwrite = true)
-            tmp.delete()
+        AtomicOutput.write(baseVideo, minFreeBytes = 1) { tmp ->
+            tmp.outputStream().use { out -> input.copyTo(out) }
         }
         invalidateAnalysis()
     }
@@ -55,13 +58,26 @@ class ProjectStore(val dir: File, private val trackIo: TrackIo = VisionTrackIo) 
     /** Pour CameraX : fichier où enregistrer, puis [commitRecorded]. */
     fun recordingTarget(): File = File(dir, "recording.mp4")
 
+    /**
+     * Remplace la vidéo de base par l'enregistrement, atomiquement (via [AtomicOutput]).
+     * En cas d'échec, l'ancienne vidéo ET l'ancienne analyse restent intactes et la méthode
+     * renvoie false ; l'analyse n'est invalidée qu'après un remplacement réussi.
+     */
     fun commitRecorded(): Boolean {
         val rec = recordingTarget()
         if (!rec.isFile || rec.length() == 0L) return false
-        baseVideo.delete()
-        if (!rec.renameTo(baseVideo)) return false
-        invalidateAnalysis()
-        return true
+        return try {
+            AtomicOutput.write(baseVideo, minFreeBytes = 1) { tmp ->
+                rec.inputStream().use { inp -> tmp.outputStream().use { out -> inp.copyTo(out) } }
+            }
+            runCatching { rec.delete() }
+            invalidateAnalysis()
+            true
+        } catch (_: IOException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     fun invalidateAnalysis() {
