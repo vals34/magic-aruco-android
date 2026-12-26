@@ -16,6 +16,10 @@ val robolectric = "4.14.1"
 val roborazzi = "1.40.1"
 val androidxTestCore = "1.6.1"
 
+// Point 8 (branche perf/v08-opencv uniquement) : permet de remplacer l'AAR OpenCV officiel par
+// l'AAR réduit construit par le workflow opencv-minimal.yml (-PmagicOpencvAar=/chemin.aar).
+val magicOpencvAar: String? = providers.gradleProperty("magicOpencvAar").orNull
+
 // Robolectric télécharge ses jars android-all au moment du test via son propre fetcher HTTP,
 // hors du cache Gradle, et reçoit parfois des HTTP 429 de Maven Central en CI. On résout ces
 // artefacts avec Gradle, on les copie dans build/ et on force Robolectric en mode hors-ligne :
@@ -187,7 +191,7 @@ dependencies {
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.transformer)
 
-    implementation(libs.opencv)
+    if (magicOpencvAar != null) implementation(files(magicOpencvAar)) else implementation(libs.opencv)
     implementation(project(":vision"))
     implementation(project(":render"))
     implementation(project(":link"))
