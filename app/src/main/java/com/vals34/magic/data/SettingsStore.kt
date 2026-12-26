@@ -44,6 +44,7 @@ interface SettingsStore {
 class PrefsSettingsStore(context: Context) : SettingsStore {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val state = MutableStateFlow(read())
+    private val lock = Any()
     override val settings: StateFlow<AppSettings> = state
 
     private fun read() = AppSettings(
@@ -58,18 +59,23 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
     )
 
     override fun update(transform: (AppSettings) -> AppSettings) {
-        val next = transform(state.value)
-        prefs.edit()
-            .putString(KEY_ROLE, next.role?.name)
-            .putBoolean(KEY_DIM, next.dimEmitter)
-            .putString(KEY_ALLOWLIST, next.smsAllowlist)
-            .putBoolean(KEY_ASK_CODE, next.askCode)
-            .putString(KEY_CODE_HASH, next.codeHash)
-            .putBoolean(KEY_DEBUG, next.debugCorners)
-            .putBoolean(KEY_AUTO_SEND_CARD, next.autoSendCard)
-            .also { e -> next.lastRenderMs?.let { e.putLong(KEY_LAST_RENDER_MS, it) } ?: e.remove(KEY_LAST_RENDER_MS) }
-            .apply()
-        state.value = next
+        // Lecture, transformation, écriture et publication de l'état sous le même verrou :
+        // un réglage modifié sur le fil principal ne peut plus être écrasé par une écriture
+        // de durée venant de Dispatchers.IO (et inversement).
+        synchronized(lock) {
+            val next = transform(state.value)
+            prefs.edit()
+                .putString(KEY_ROLE, next.role?.name)
+                .putBoolean(KEY_DIM, next.dimEmitter)
+                .putString(KEY_ALLOWLIST, next.smsAllowlist)
+                .putBoolean(KEY_ASK_CODE, next.askCode)
+                .putString(KEY_CODE_HASH, next.codeHash)
+                .putBoolean(KEY_DEBUG, next.debugCorners)
+                .putBoolean(KEY_AUTO_SEND_CARD, next.autoSendCard)
+                .also { e -> next.lastRenderMs?.let { e.putLong(KEY_LAST_RENDER_MS, it) } ?: e.remove(KEY_LAST_RENDER_MS) }
+                .apply()
+            state.value = next
+        }
     }
 
     companion object {
@@ -87,6 +93,9 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
 
 class InMemorySettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
     private val state = MutableStateFlow(initial)
+    private val lock = Any()
     override val settings: StateFlow<AppSettings> = state
-    override fun update(transform: (AppSettings) -> AppSettings) { state.value = transform(state.value) }
+    override fun update(transform: (AppSettings) -> AppSettings) {
+        synchronized(lock) { state.value = transform(state.value) }
+    }
 }

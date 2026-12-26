@@ -76,8 +76,15 @@ class MarkerChipsLayoutTest {
         compose.waitForIdle()
         val density = compose.activity.resources.displayMetrics.density
 
+        // Avec contenu, le lecteur d'écran lit « Marqueur N, contenu » (pas seulement le numéro).
+        val slot1Desc = compose.onNodeWithTag("emitter-slot-1").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].single()
+        assertEquals("Marqueur 1, Dame de cœur", slot1Desc)
+        val slot4Desc = compose.onNodeWithTag("emitter-slot-4").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].single()
+        assertTrue("contenu texte annoncé : $slot4Desc", slot4Desc.startsWith("Marqueur 4, Un texte"))
         for (i in 1..4) {
-            compose.onNodeWithContentDescription("Marqueur $i").assertExists()
+            compose.onNodeWithContentDescription("Marqueur $i", substring = true).assertExists()
             val widthPx = compose.onNodeWithTag("emitter-slot-$i").fetchSemanticsNode().boundsInRoot.width
             assertTrue("pastille $i : ${widthPx / density} dp", widthPx >= 48f * density - 0.5f)
         }

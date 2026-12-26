@@ -199,12 +199,17 @@ fun EmitterInputScreen(
             ) {
                 for (i in 0 until 4) {
                     val c = ui.contents[i]
+                    val valueLabel = c?.let { sc ->
+                        if (sc.type == ContentType.CARD && Cards.isValid(sc.value)) Cards.frenchName(sc.value) else label(sc.type, sc.value)
+                    }
                     FilterChip(
                         selected = ui.selectedSlot == i, onClick = { onSlot(i) },
                         label = { Text("${i + 1}" + (c?.let { " · " + label(it.type, it.value) } ?: "")) },
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .semantics { contentDescription = markerLabel(i) }
+                            .semantics {
+                                contentDescription = markerLabel(i) + (valueLabel?.let { ", $it" } ?: "")
+                            }
                             .testTag("emitter-slot-${i + 1}"),
                     )
                 }
