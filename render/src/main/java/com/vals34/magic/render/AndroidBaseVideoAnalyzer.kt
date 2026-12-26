@@ -154,16 +154,45 @@ class MediaCodecFrameSource(context: Context, uri: Uri) : FrameSource {
 
 /** Rotation horaire d'un plan Y (0/90/180/270), pure et testée en JVM. */
 object GrayRotation {
+    /**
+     * Copie par blocs/lignes (au lieu d'un initialisateur par pixel) : sortie identique au pixel près.
+     * Propriété : [src] n'est jamais modifié ; la sortie est un nouveau tableau (sauf 0° qui renvoie [src]).
+     */
     fun rotate(src: GrayFrame, degrees: Int): GrayFrame {
         val w = src.width
         val h = src.height
+        val s = src.data
+        val stride = src.rowStride
         return when (((degrees % 360) + 360) % 360) {
             0 -> src
-            180 -> GrayFrame(w, h, ByteArray(w * h) { i -> src.data[(h - 1 - i / w) * src.rowStride + (w - 1 - i % w)] })
+            180 -> {
+                val out = ByteArray(w * h)
+                for (y in 0 until h) {
+                    val srcRow = (h - 1 - y) * stride
+                    val dstRow = y * w
+                    for (x in 0 until w) out[dstRow + x] = s[srcRow + (w - 1 - x)]
+                }
+                GrayFrame(w, h, out)
+            }
             // 90° horaire : sortie h x w ; out(x, y) = in(y, h - 1 - x)
-            90 -> GrayFrame(h, w, ByteArray(w * h) { i -> val x = i % h; val y = i / h; src.data[(h - 1 - x) * src.rowStride + y] })
+            90 -> {
+                val out = ByteArray(w * h)
+                for (sy in 0 until h) {
+                    val srcRow = sy * stride
+                    val dstCol = h - 1 - sy
+                    for (sx in 0 until w) out[sx * h + dstCol] = s[srcRow + sx]
+                }
+                GrayFrame(h, w, out)
+            }
             // 270° horaire : out(x, y) = in(w - 1 - y, x)
-            270 -> GrayFrame(h, w, ByteArray(w * h) { i -> val x = i % h; val y = i / h; src.data[x * src.rowStride + (w - 1 - y)] })
+            270 -> {
+                val out = ByteArray(w * h)
+                for (sy in 0 until h) {
+                    val srcRow = sy * stride
+                    for (sx in 0 until w) out[(w - 1 - sx) * h + sy] = s[srcRow + sx]
+                }
+                GrayFrame(h, w, out)
+            }
             else -> throw IllegalArgumentException("rotation $degrees")
         }
     }
