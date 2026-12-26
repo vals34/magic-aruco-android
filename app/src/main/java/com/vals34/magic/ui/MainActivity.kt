@@ -398,7 +398,7 @@ private fun PreflightRoute(deps: MagicDeps, nav: NavHostController) {
         },
         onStart = { nav.navigate(Routes.SHOW) },
         onBack = { nav.popBackStack() },
-        pairing = pairing,
+        pairing = pairing.takeIf { link !is com.vals34.magic.link.LinkState.Connected },
         qr = { p -> runCatching { BarcodeEncoder().encodeBitmap(p.toQrPayload(), BarcodeFormat.QR_CODE, 512, 512) }.getOrNull() },
     )
 }

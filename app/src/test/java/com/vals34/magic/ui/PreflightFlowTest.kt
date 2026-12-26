@@ -85,5 +85,11 @@ class PreflightFlowTest {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("preflight-start").performScrollTo().assertIsEnabled()
+
+        // Émetteur connecté : la carte QR disparaît de la vérification.
+        d.receiver.state.value = LinkState.Connected("émetteur")
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("preflight-pairing").fetchSemanticsNodes().isEmpty()
+        }
     }
 }

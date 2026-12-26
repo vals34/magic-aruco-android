@@ -63,20 +63,6 @@ fun PreflightScreen(
 ) {
     val ready = PreflightRules.isShowReady(checks)
     ScreenScaffold("Vérification avant spectacle", onBack = onBack) {
-        if (pairing != null) {
-            ElevatedCard(Modifier.fillMaxWidth().testTag("preflight-pairing")) {
-                Column(
-                    Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("Relier le téléphone assistant", style = MaterialTheme.typography.titleMedium)
-                    qr?.let { gen -> gen(pairing)?.let { bmp -> Image(bmp.asImageBitmap(), contentDescription = "QR d'appairage", modifier = Modifier.size(180.dp)) } }
-                    Text(pairing.code.chunked(3).joinToString(" "), fontSize = 32.sp, fontFamily = FontFamily.Monospace)
-                    Text("Sur l'émetteur : scannez le QR ou tapez ce code.", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
         for (check in checks) {
             ElevatedCard(Modifier.fillMaxWidth().testTag("preflight-check-${check.id}")) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -96,6 +82,21 @@ fun PreflightScreen(
                             ) { Text(action) }
                         }
                     }
+                }
+            }
+        }
+        // La carte QR est sous la liste des points ; l'appelant la retire quand l'émetteur est connecté.
+        if (pairing != null) {
+            ElevatedCard(Modifier.fillMaxWidth().testTag("preflight-pairing")) {
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Relier le téléphone assistant", style = MaterialTheme.typography.titleMedium)
+                    qr?.let { gen -> gen(pairing)?.let { bmp -> Image(bmp.asImageBitmap(), contentDescription = "QR d'appairage", modifier = Modifier.size(180.dp)) } }
+                    Text(pairing.code.chunked(3).joinToString(" "), fontSize = 32.sp, fontFamily = FontFamily.Monospace)
+                    Text("Sur l'émetteur : scannez le QR ou tapez ce code.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

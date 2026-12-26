@@ -137,6 +137,8 @@ class ScreenshotTest {
                 com.vals34.magic.show.PreflightCheck("storage", "Espace de rangement", "Presque plus de place pour enregistrer le résultat.", com.vals34.magic.show.CheckLevel.FAIL, "Libérer de l'espace"),
             ),
             onFix = {}, onStart = {}, onBack = {},
+            pairing = com.vals34.magic.fakes.samplePairing(),
+            qr = { qrBitmap() },
         )
     }
     @Test fun s19_emitterError() = shot("19-emetteur-erreur-recepteur", dim = true) {

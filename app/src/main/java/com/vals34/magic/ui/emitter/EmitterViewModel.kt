@@ -28,6 +28,8 @@ data class EmitterUi(
     val deliveryError: String? = null,
     val lastSent: Prediction? = null,
     val receiver: ReceiverStatus? = null,
+    /** Le dernier rendu a échoué (posé par ReceiverStatus.Error, effacé quand un renvoi est accepté). */
+    val renderFailed: Boolean = false,
 ) {
     val connected get() = link is LinkState.Connected
     val canSend get() = connected && contents.isNotEmpty() && delivery != Delivery.SENDING
@@ -42,7 +44,13 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
 
     init {
         viewModelScope.launch { endpoint.state.collect { s -> _ui.update { it.copy(link = s) } } }
-        viewModelScope.launch { endpoint.receiverStatus.collect { s -> _ui.update { it.copy(receiver = s) } } }
+        viewModelScope.launch {
+            endpoint.receiverStatus.collect { s ->
+                _ui.update {
+                    it.copy(receiver = s, renderFailed = if (s is ReceiverStatus.Error) true else it.renderFailed)
+                }
+            }
+        }
     }
 
     fun connectQr(payload: String) {
@@ -101,17 +109,17 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
     }
 
     /**
-     * Renvoie la dernière prédiction. Si la vidéo est déjà prête, même identifiant (le récepteur
-     * réaffiche sans refaire le rendu). Après une ERREUR, nouvel identifiant avec le même contenu :
-     * le récepteur ne déduplique pas (le rejet sur `seenIds` ferait croire à un succès) et un
-     * récepteur 0.7.0 accepte aussi un nouvel id.
+     * Renvoie la dernière prédiction. Si la vidéo est déjà prête (aucune erreur de rendu retenue),
+     * même identifiant : le récepteur réaffiche sans refaire le rendu, même après une coupure
+     * réseau. Si le dernier rendu a échoué, nouvel identifiant avec le même contenu : le récepteur
+     * ne déduplique pas (le rejet sur `seenIds` ferait croire à un succès) et un récepteur 0.7.0
+     * accepte aussi un nouvel id. L'erreur retenue n'est effacée que quand un renvoi est accepté.
      */
     fun replay() {
         val ui = _ui.value
         val last = ui.lastSent ?: return
         if (ui.delivery == Delivery.SENDING) return
-        val afterError = ui.receiver is ReceiverStatus.Error || ui.delivery == Delivery.FAILED
-        deliver(if (afterError) last.copy(id = newId()) else last)
+        deliver(if (ui.renderFailed) last.copy(id = newId()) else last)
     }
 
     private fun deliver(p: Prediction) {
@@ -119,13 +127,12 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
             it.copy(
                 delivery = Delivery.SENDING,
                 deliveryError = null,
-                receiver = if (it.receiver is ReceiverStatus.Error) null else it.receiver,
             )
         }
         viewModelScope.launch {
             val r = runCatching { endpoint.send(p) }.getOrElse { Result.failure(it) }
             _ui.update {
-                if (r.isSuccess) it.copy(delivery = Delivery.RECEIVED, lastSent = p)
+                if (r.isSuccess) it.copy(delivery = Delivery.RECEIVED, lastSent = p, renderFailed = false)
                 else it.copy(delivery = Delivery.FAILED, deliveryError = explainSendError(r.exceptionOrNull()))
             }
         }
