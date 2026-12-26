@@ -16,6 +16,8 @@ data class AppSettings(
     val askCode: Boolean = true,
     val codeHash: String = CodeHash.of(CodeHash.DEFAULT_CODE),
     val debugCorners: Boolean = false,
+    /** Émetteur : envoi automatique de la carte après un décompte de 2 s (désactivé par défaut). */
+    val autoSendCard: Boolean = false,
 ) {
     fun codeMatches(code: String): Boolean = CodeHash.of(code) == codeHash
 }
@@ -49,6 +51,7 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
         askCode = prefs.getBoolean(KEY_ASK_CODE, true),
         codeHash = prefs.getString(KEY_CODE_HASH, null) ?: CodeHash.of(CodeHash.DEFAULT_CODE),
         debugCorners = prefs.getBoolean(KEY_DEBUG, false),
+        autoSendCard = prefs.getBoolean(KEY_AUTO_SEND_CARD, false),
     )
 
     override fun update(transform: (AppSettings) -> AppSettings) {
@@ -60,6 +63,7 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
             .putBoolean(KEY_ASK_CODE, next.askCode)
             .putString(KEY_CODE_HASH, next.codeHash)
             .putBoolean(KEY_DEBUG, next.debugCorners)
+            .putBoolean(KEY_AUTO_SEND_CARD, next.autoSendCard)
             .apply()
         state.value = next
     }
@@ -72,6 +76,7 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
         const val KEY_ASK_CODE = "ask_code"
         const val KEY_CODE_HASH = "code_hash"
         const val KEY_DEBUG = "debug_corners"
+        const val KEY_AUTO_SEND_CARD = "auto_send_card"
     }
 }
 

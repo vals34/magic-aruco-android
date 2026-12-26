@@ -59,7 +59,7 @@ fun QualityReport(summary: QualitySummary, slots: List<SlotConfig>) {
                 Dot(gradeColor(q.grade))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        (slot?.let { "Emplacement ${it.slot + 1} · " } ?: "") + "marqueur $id : ${gradeLabel(q.grade)}",
+                        (slot?.let { "Emplacement ${it.slot + 1} · " } ?: "") + com.vals34.magic.markerLabel(id) + " : ${gradeLabel(q.grade)}",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(

@@ -67,7 +67,7 @@ class MarkerSheetPdf(private val bits: (Int) -> Array<BooleanArray>) {
                     }
                 }
                 c.drawRect(cell.left, cell.top, cell.left + cell.size, cell.top + cell.size, cut)
-                c.drawText("ID ${cell.id}", cell.left + 4f, cell.top + cell.size - 4f, small)
+                c.drawText(com.vals34.magic.markerLabel(cell.id), cell.left + 4f, cell.top + cell.size - 4f, small)
             }
             doc.finishPage(page)
             doc.writeTo(out)

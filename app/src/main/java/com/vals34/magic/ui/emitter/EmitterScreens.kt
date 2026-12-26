@@ -114,6 +114,7 @@ fun EmitterInputScreen(
     onReset: () -> Unit,
     onSettings: () -> Unit,
     dim: Boolean,
+    onCancelAutoSend: () -> Unit = {},
 ) {
     var mode by rememberSaveable(ui.selectedSlot) { mutableStateOf(ui.contents[ui.selectedSlot]?.type ?: ContentType.CARD) }
     Surface(Modifier.fillMaxSize()) {
@@ -125,6 +126,32 @@ fun EmitterInputScreen(
             }
             if (ui.receiver is ReceiverStatus.Rendering) {
                 LinearProgressIndicator(progress = { (ui.receiver as ReceiverStatus.Rendering).fraction }, modifier = Modifier.fillMaxWidth())
+                ui.eta?.let { eta ->
+                    Text(eta, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("emitter-eta"))
+                }
+            }
+            ui.autoSendRemainingMs?.let { ms ->
+                val seconds = ((ms + 999) / 1000).coerceAtLeast(1)
+                val only = ui.contents.values.singleOrNull()
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().testTag("auto-send-panel"),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Envoi automatique dans $seconds s", style = MaterialTheme.typography.titleLarge)
+                        only?.let { sc ->
+                            Text(
+                                if (sc.type == ContentType.CARD && Cards.isValid(sc.value)) Cards.frenchName(sc.value) else label(sc.type, sc.value),
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                        }
+                        Button(
+                            onClick = onCancelAutoSend,
+                            modifier = Modifier.fillMaxWidth().height(72.dp).testTag("auto-send-cancel"),
+                        ) { Text("Annuler", fontSize = 22.sp) }
+                    }
+                }
             }
             (ui.receiver as? ReceiverStatus.Error)?.let { err ->
                 val clipboard = LocalClipboardManager.current
@@ -163,7 +190,7 @@ fun EmitterInputScreen(
                     val c = ui.contents[i]
                     FilterChip(
                         selected = ui.selectedSlot == i, onClick = { onSlot(i) },
-                        label = { Text("${i + 1}" + (c?.let { " · " + label(it.type, it.value) } ?: "")) },
+                        label = { Text(com.vals34.magic.markerLabel(i) + (c?.let { " · " + label(it.type, it.value) } ?: "")) },
                     )
                 }
             }

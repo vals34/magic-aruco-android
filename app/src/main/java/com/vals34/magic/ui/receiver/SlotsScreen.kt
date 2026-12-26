@@ -84,9 +84,14 @@ private fun SlotCard(
             Switch(checked = s.enabled, onCheckedChange = { onUpdate(s.copy(enabled = it)) })
         }
         if (!s.enabled) return@InfoCard
-        Text("Marqueur", style = MaterialTheme.typography.labelLarge)
+        Text(
+            if (s.markerId == s.slot) "Marqueur de cet emplacement : ${com.vals34.magic.markerLabel(s.slot)}"
+            else "Marqueur choisi : ${com.vals34.magic.markerLabel(s.markerId)} (au lieu de ${com.vals34.magic.markerLabel(s.slot)} pour l'emplacement ${s.slot + 1}).",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.testTag("slot-marker-${s.slot}"),
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (id in MarkerSheet.DEFAULT_IDS) FilterChip(selected = s.markerId == id, onClick = { onUpdate(s.copy(markerId = id)) }, label = { Text("ID $id") })
+            for (id in MarkerSheet.DEFAULT_IDS) FilterChip(selected = s.markerId == id, onClick = { onUpdate(s.copy(markerId = id)) }, label = { Text(com.vals34.magic.markerLabel(id)) })
         }
         if (summary != null) {
             val q = summary.forMarker(s.markerId)

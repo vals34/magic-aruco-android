@@ -118,7 +118,7 @@ class ScreenshotTest {
     @Test fun s16_emitterStatus() = shot("16-emetteur-suivi-rendu", dim = true) {
         val p = Prediction("p", listOf(SlotContent(0, ContentType.CARD, "QH")))
         EmitterInputScreen(
-            EmitterUi(link = LinkState.Connected("récepteur"), contents = mapOf(0 to p.slots[0]), delivery = Delivery.RECEIVED, lastSent = p, receiver = ReceiverStatus.Rendering(0.55f)),
+            EmitterUi(link = LinkState.Connected("récepteur"), contents = mapOf(0 to p.slots[0]), delivery = Delivery.RECEIVED, lastSent = p, receiver = ReceiverStatus.Rendering(0.55f), eta = "8 s"),
             {}, {}, {}, {}, {}, {}, {}, {}, dim = true,
         )
     }
@@ -147,6 +147,17 @@ class ScreenshotTest {
             EmitterUi(
                 link = LinkState.Connected("récepteur"), contents = mapOf(0 to p.slots[0]), delivery = Delivery.RECEIVED,
                 lastSent = p, receiver = ReceiverStatus.Error("Pas de vidéo de base", "Rapport Magic ArUco\nÉtape : rendu\nErreur : disque plein"),
+            ),
+            {}, {}, {}, {}, {}, {}, {}, {}, dim = true,
+        )
+    }
+
+    @Test fun s20_autoSendCountdown() = shot("20-emetteur-decompte-envoi", dim = true) {
+        EmitterInputScreen(
+            EmitterUi(
+                link = LinkState.Connected("récepteur"),
+                contents = mapOf(0 to SlotContent(0, ContentType.CARD, "QH")),
+                autoSendRemainingMs = 1_500L,
             ),
             {}, {}, {}, {}, {}, {}, {}, {}, dim = true,
         )

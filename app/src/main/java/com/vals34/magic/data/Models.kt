@@ -1,6 +1,7 @@
 package com.vals34.magic.data
 
 import com.vals34.magic.link.ContentType
+import com.vals34.magic.markerLabel
 import com.vals34.magic.vision.MarkerQuality
 import com.vals34.magic.vision.MarkerSheet
 import com.vals34.magic.vision.SlotPlacement
@@ -69,11 +70,11 @@ object QualityRules {
     }
 
     fun advice(q: SlotQuality): String? = when {
-        q.detectedRatio == 0f -> "Marqueur ${q.markerId} jamais vu : vérifiez qu'il est imprimé, entier et bien visible dans le cadre."
-        q.meanSidePx < MIN_SIDE_PX -> "Marqueur ${q.markerId} trop petit (${q.meanSidePx.toInt()} px) : rapprochez-vous ou imprimez-le plus grand."
-        q.detectedRatio < 0.6f -> "Marqueur ${q.markerId} vu sur ${(q.detectedRatio * 100).toInt()} % des images : plus de lumière, moins de mouvement, pas de main devant."
-        q.longestGapMs > MAX_GAP_MS -> "Marqueur ${q.markerId} perdu ${q.longestGapMs} ms d'affilée : évitez de le masquer ou de bouger vite."
-        q.detectedRatio < 0.9f -> "Marqueur ${q.markerId} vu sur ${(q.detectedRatio * 100).toInt()} % des images : ça peut passer, un nouveau tournage serait plus sûr."
+        q.detectedRatio == 0f -> "${markerLabel(q.markerId)} jamais vu : vérifiez qu'il est imprimé, entier et bien visible dans le cadre."
+        q.meanSidePx < MIN_SIDE_PX -> "${markerLabel(q.markerId)} trop petit (${q.meanSidePx.toInt()} px) : rapprochez-vous ou imprimez-le plus grand."
+        q.detectedRatio < 0.6f -> "${markerLabel(q.markerId)} vu sur ${(q.detectedRatio * 100).toInt()} % des images : plus de lumière, moins de mouvement, pas de main devant."
+        q.longestGapMs > MAX_GAP_MS -> "${markerLabel(q.markerId)} perdu ${q.longestGapMs} ms d'affilée : évitez de le masquer ou de bouger vite."
+        q.detectedRatio < 0.9f -> "${markerLabel(q.markerId)} vu sur ${(q.detectedRatio * 100).toInt()} % des images : ça peut passer, un nouveau tournage serait plus sûr."
         else -> null
     }
 }
