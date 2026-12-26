@@ -2,7 +2,7 @@
 
 Application Android (Kotlin, Jetpack Compose) de magie / mentalisme. Une **vidéo tournée à l'avance** semble déjà contenir la prédiction : un texte manuscrit, une carte à jouer ou un nombre. En réalité, des **marqueurs ArUco** imprimés et posés dans la scène marquent jusqu'à **4 emplacements**. L'appli y incruste la prédiction **après** l'avoir reçue, puis joue la vidéo rendue.
 
-> **Version 0.7.0 : préversion.** Tests automatiques (JVM sur vraies vidéos, émulateur Android en CI). Les 0.6.x ont été essayées sur de vrais téléphones ; la 0.7 doit l'être à son tour. Faites une répétition complète avant tout spectacle.
+> **Version 0.8.0 : préversion.** Tests automatiques (JVM sur vraies vidéos, émulateur Android en CI). Les 0.6.x ont été essayées sur de vrais téléphones ; faites une répétition complète avant tout spectacle. Voir les [notes de version 0.8.0](docs/notes/0.8.0.md).
 
 ## Nouveau en 0.7 : « Galerie »
 
@@ -67,7 +67,7 @@ Android 8.0 (API 26) minimum. L'appli fonctionne sans les services Google Play.
 
   ```
   adb uninstall com.vals34.magic
-  adb install magic-aruco-<version>-arm64-v8a.apk     # ex. 0.7.0
+  adb install magic-aruco-<version>-arm64-v8a.apk     # ex. 0.8.0
   ```
 
 - **Téléphone 64 bits uniquement** (sans support 32 bits, par exemple Pixel 7 et suivants) : l'APK `armeabi-v7a` est refusé avec `INSTALL_FAILED_NO_MATCHING_ABIS` ; utilisez `arm64-v8a`.
