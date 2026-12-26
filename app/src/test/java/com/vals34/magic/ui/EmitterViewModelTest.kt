@@ -104,4 +104,38 @@ class EmitterViewModelTest {
         d.emitter.receiverStatus.tryEmit(ReceiverStatus.Ready)
         assertEquals(ReceiverStatus.Ready, v.ui.value.receiver)
     }
+
+    @Test
+    fun replayAfterReceiverErrorUsesNewIdWithSameContent() {
+        val (d, v) = vm()
+        v.connectCode("482915")
+        v.pickCard("QH")
+        v.setText("Paris")
+        v.send()
+        val first = d.emitter.sent.single()
+        d.emitter.receiverStatus.tryEmit(ReceiverStatus.Error("rendu impossible"))
+        assertEquals(ReceiverStatus.Error("rendu impossible"), v.ui.value.receiver)
+        v.replay()
+        assertEquals(2, d.emitter.sent.size)
+        val second = d.emitter.sent.last()
+        assertTrue("nouvel identifiant", second.id != first.id)
+        assertEquals(first.slots, second.slots)
+    }
+
+    @Test
+    fun errorStatusDuringSendKeepsRenderFailedAndReplayUsesNewId() {
+        val (d, v) = vm()
+        v.connectCode("482915")
+        v.pickCard("QH")
+        v.setText("Paris")
+        // Le statut Error arrive pendant le send() (avant l'accusé de fin d'envoi).
+        d.emitter.duringSend = { d.emitter.receiverStatus.tryEmit(ReceiverStatus.Error("rendu raté")) }
+        v.send()
+        assertEquals(Delivery.RECEIVED, v.ui.value.delivery)
+        assertTrue("l'erreur reçue pendant l'envoi ne doit pas être effacée", v.ui.value.renderFailed)
+        d.emitter.duringSend = null
+        v.replay()
+        assertEquals(2, d.emitter.sent.size)
+        assertTrue("nouvel identifiant", d.emitter.sent[0].id != d.emitter.sent[1].id)
+    }
 }

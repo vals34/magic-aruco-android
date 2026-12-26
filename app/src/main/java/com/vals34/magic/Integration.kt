@@ -25,8 +25,10 @@ import com.vals34.magic.render.BaseVideoAnalyzer
 import com.vals34.magic.render.Media3PredictionRenderer
 import com.vals34.magic.render.OverlayFactory
 import com.vals34.magic.render.PredictionRenderer
+import com.vals34.magic.show.DeviceInfo
 import com.vals34.magic.show.RenderService
 import com.vals34.magic.show.ShowEngine
+import com.vals34.magic.show.VideoInfo
 import com.vals34.magic.vision.MarkerDetector
 import com.vals34.magic.vision.MarkerSheet
 import com.vals34.magic.vision.OpenCvArucoDetector
@@ -79,7 +81,7 @@ class AndroidDeps(
             appScope.launch {
                 runCatching { engine.runPending() }.onFailure {
                     Log.e(TAG, "rendu (repli)", it)
-                    engine.failPending(it.message ?: it.javaClass.simpleName)
+                    engine.failPending(it)
                 }
             }
         }
@@ -95,6 +97,44 @@ class AndroidDeps(
             ?: LinkCrypto.randomCode().also { linkPrefs.edit().putString(KEY_CODE, it).apply() }
 
     override fun renderer(): PredictionRenderer = Media3PredictionRenderer(context)
+
+    override fun deviceInfo(): DeviceInfo = DeviceInfo(
+        appVersion = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        }.getOrDefault(""),
+        manufacturer = Build.MANUFACTURER?.take(40).orEmpty(),
+        model = Build.MODEL?.take(40).orEmpty(),
+        androidVersion = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+    )
+
+    override fun videoInfo(): VideoInfo {
+        val base = store.baseVideo
+        val fromVideo = if (base.isFile) runCatching {
+            val mmr = android.media.MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(base.absolutePath)
+                VideoInfo(
+                    width = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
+                    height = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0,
+                    codec = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty(),
+                )
+            } finally {
+                runCatching { mmr.release() }
+            }
+        }.getOrNull() else null
+        if (fromVideo != null && fromVideo.width > 0 && fromVideo.height > 0) return fromVideo
+        val track = runCatching { store.loadTrack() }.getOrNull()
+        return VideoInfo(track?.width ?: 0, track?.height ?: 0, fromVideo?.codec.orEmpty())
+    }
+
+    override fun redactionValues(): List<String> = buildList {
+        val code = pairingCode()
+        add(code)
+        add(com.vals34.magic.data.CodeHash.DEFAULT_CODE)
+        add(runCatching { com.vals34.magic.link.LinkCrypto.b64url(com.vals34.magic.link.LinkCrypto.secretFromCode(code)) }.getOrDefault(""))
+        runCatching { store.loadPending()?.slots?.map { it.value } }.getOrNull()?.let(::addAll)
+        runCatching { store.loadSlots().map { it.defaultValue } }.getOrNull()?.let(::addAll)
+    }.filter { it.isNotBlank() }
 
     /**
      * Un SEUL serveur TCP partagé entre les deux activités (Galerie et Télécommande / Mode show).

@@ -73,7 +73,12 @@ internal object LinkProtocol {
         val unsigned = m.groupValues[1] + "}"
         if (!LinkCrypto.constantTimeEquals(LinkCrypto.hmacB64(secret, unsigned), m.groupValues[2])) return null
         val env = runCatching { json.decodeFromString(Envelope.serializer(), unsigned) }.getOrNull() ?: return null
-        return env.takeIf { it.v == PROTOCOL_VERSION }
+        val bounded = env.status?.let { st ->
+            if (st is ReceiverStatus.Error && st.report.length > ReceiverStatus.Error.MAX_REPORT_CHARS) {
+                st.copy(report = st.report.take(ReceiverStatus.Error.MAX_REPORT_CHARS))
+            } else st
+        }
+        return env.takeIf { it.v == PROTOCOL_VERSION }?.let { if (bounded === it.status) it else it.copy(status = bounded) }
     }
 }
 

@@ -27,11 +27,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,6 +42,7 @@ import com.vals34.magic.link.ContentType
 import com.vals34.magic.link.LinkState
 import com.vals34.magic.link.ReceiverStatus
 import com.vals34.magic.overlay.Cards
+import com.vals34.magic.show.ErrorReport
 import com.vals34.magic.ui.components.CardPicker
 import com.vals34.magic.ui.components.StatusLine
 import com.vals34.magic.ui.theme.LocalStatusColors
@@ -122,6 +126,38 @@ fun EmitterInputScreen(
             if (ui.receiver is ReceiverStatus.Rendering) {
                 LinearProgressIndicator(progress = { (ui.receiver as ReceiverStatus.Rendering).fraction }, modifier = Modifier.fillMaxWidth())
             }
+            (ui.receiver as? ReceiverStatus.Error)?.let { err ->
+                val clipboard = LocalClipboardManager.current
+                var copied by remember(err) { mutableStateOf(false) }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().testTag("emitter-error-panel"),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Le téléphone de show n'a pas pu préparer la vidéo", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            EmitterViewModel.explainReceiverError(err.message),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("emitter-error-cause"),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onReplay,
+                                enabled = ui.lastSent != null && ui.connected,
+                                modifier = Modifier.testTag("emitter-retry"),
+                            ) { Text("Relancer") }
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(emitterErrorReportText(err)))
+                                    copied = true
+                                },
+                                modifier = Modifier.testTag("emitter-copy-report"),
+                            ) { Text(if (copied) "Rapport copié" else "Copier le rapport") }
+                        }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (i in 0 until 4) {
                     val c = ui.contents[i]
@@ -166,3 +202,11 @@ private fun label(type: ContentType, value: String) = when (type) {
     ContentType.CARD -> Cards.short(value)
     else -> value.take(8)
 }
+
+/**
+ * Texte copié par « Copier le rapport » sur une erreur du récepteur. Même quand le rapport est
+ * vide (ancien récepteur 0.7.0), le texte passe par [ErrorReport.sanitize] (IP, téléphone,
+ * chemins, noms de fichiers masqués).
+ */
+fun emitterErrorReportText(err: ReceiverStatus.Error): String =
+    ErrorReport.sanitize(err.report.ifBlank { EmitterViewModel.explainReceiverError(err.message) })

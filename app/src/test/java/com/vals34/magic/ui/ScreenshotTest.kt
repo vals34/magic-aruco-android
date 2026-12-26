@@ -129,6 +129,29 @@ class ScreenshotTest {
         )
     }
 
+    @Test fun s18_preflight() = shot("18-verification-avant-spectacle") {
+        com.vals34.magic.ui.receiver.PreflightScreen(
+            listOf(
+                com.vals34.magic.show.PreflightCheck("video", "Vidéo du tour", "La vidéo est importée et prête.", com.vals34.magic.show.CheckLevel.OK),
+                com.vals34.magic.show.PreflightCheck("pin", "Code secret", "Le code du dossier sécurisé est encore le code par défaut.", com.vals34.magic.show.CheckLevel.WARN, "Changer le code"),
+                com.vals34.magic.show.PreflightCheck("storage", "Espace de rangement", "Presque plus de place pour enregistrer le résultat.", com.vals34.magic.show.CheckLevel.FAIL, "Libérer de l'espace"),
+            ),
+            onFix = {}, onStart = {}, onBack = {},
+            pairing = com.vals34.magic.fakes.samplePairing(),
+            qr = { qrBitmap() },
+        )
+    }
+    @Test fun s19_emitterError() = shot("19-emetteur-erreur-recepteur", dim = true) {
+        val p = Prediction("p", listOf(SlotContent(0, ContentType.CARD, "QH")))
+        EmitterInputScreen(
+            EmitterUi(
+                link = LinkState.Connected("récepteur"), contents = mapOf(0 to p.slots[0]), delivery = Delivery.RECEIVED,
+                lastSent = p, receiver = ReceiverStatus.Error("Pas de vidéo de base", "Rapport Magic ArUco\nÉtape : rendu\nErreur : disque plein"),
+            ),
+            {}, {}, {}, {}, {}, {}, {}, {}, dim = true,
+        )
+    }
+
     private fun qrBitmap(): Bitmap? = runCatching {
         com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap("magic://192.168.1.20:8742?c=482915&k=exemple", com.google.zxing.BarcodeFormat.QR_CODE, 512, 512)
     }.getOrNull()

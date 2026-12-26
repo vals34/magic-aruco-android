@@ -27,4 +27,10 @@ interface MagicDeps {
     fun renderer(): PredictionRenderer
     /** SMS de secours reçu : prédiction si la signature et l'anti-rejeu de :link l'acceptent. */
     fun deliverSms(body: String): Prediction? = null
+    /** Informations du téléphone pour le rapport d'erreur (v0.8). */
+    fun deviceInfo(): com.vals34.magic.show.DeviceInfo = com.vals34.magic.show.DeviceInfo()
+    /** Dimensions et codec de la vidéo de base, si connus. */
+    fun videoInfo(): com.vals34.magic.show.VideoInfo = com.vals34.magic.show.VideoInfo()
+    /** Valeurs à masquer dans un rapport (prédictions, code d'appairage…). */
+    fun redactionValues(): List<String> = emptyList()
 }

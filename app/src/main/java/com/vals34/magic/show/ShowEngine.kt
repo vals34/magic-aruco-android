@@ -24,7 +24,41 @@ sealed interface ShowState {
     data class Rendering(val predictionId: String, val fraction: Float) : ShowState
     /** [video] est toujours la vidéo rendue (result.mp4), jamais base.mp4. */
     data class Ready(val predictionId: String, val video: File) : ShowState
-    data class Failed(val predictionId: String?, val message: String) : ShowState
+    /** Échec : le texte sert à l'affichage, les champs détaillés au rapport. */
+    data class Failed(
+        val predictionId: String?,
+        val message: String,
+        val errorType: String? = null,
+        val causeType: String? = null,
+        val causeMessage: String? = null,
+        val errorCodeName: String? = null,
+    ) : ShowState
+}
+
+/** Échec détaillé (type, message, cause, code ExportException) transporté jusqu'au rapport. */
+data class FailureDetails(
+    val message: String,
+    val errorType: String? = null,
+    val causeType: String? = null,
+    val causeMessage: String? = null,
+    val errorCodeName: String? = null,
+)
+
+/** Détails d'une exception, y compris le code lisible de Media3 ExportException. */
+fun failureDetailsOf(error: Throwable): FailureDetails {
+    val cause = error.cause
+    val codeName = runCatching {
+        if (error.javaClass.simpleName == "ExportException") {
+            error.javaClass.getMethod("getErrorCodeName").invoke(error) as? String
+        } else null
+    }.getOrNull()
+    return FailureDetails(
+        message = error.message ?: error.javaClass.simpleName,
+        errorType = error.javaClass.simpleName,
+        causeType = cause?.javaClass?.simpleName,
+        causeMessage = cause?.message,
+        errorCodeName = codeName,
+    )
 }
 
 fun ShowState.toReceiverStatus(): ReceiverStatus = when (this) {
@@ -137,7 +171,13 @@ class ShowEngine(
      */
     fun failPending(message: String) {
         val id = store.loadPending()?.id ?: (state.value as? ShowState.Rendering)?.predictionId ?: return
-        failIfPending(id) { message }
+        failIfPending(id) { FailureDetails(message) }
+    }
+
+    /** Variante qui conserve type, cause et code (ExportException) dans [ShowState.Failed]. */
+    fun failPending(error: Throwable) {
+        val id = store.loadPending()?.id ?: (state.value as? ShowState.Rendering)?.predictionId ?: return
+        failIfPending(id) { failureDetailsOf(error) }
     }
 
     /**
@@ -152,7 +192,8 @@ class ShowEngine(
         val outcome = runCatching { buildRequest(prediction) }
         val request = outcome.getOrNull()
         if (request == null) {
-            failIfPending(id) { outcome.exceptionOrNull()?.message ?: "Préparation du rendu impossible" }
+            val e = outcome.exceptionOrNull()
+            failIfPending(id) { e?.let { failureDetailsOf(it) } ?: FailureDetails("Préparation du rendu impossible") }
             return
         }
         if (!isPending(id)) return
@@ -194,19 +235,19 @@ class ShowEngine(
                             }
                         }
                     is RenderProgress.Failed ->
-                        failIfPending(id) { p.error.message ?: p.error.javaClass.simpleName }
+                        failIfPending(id) { failureDetailsOf(p.error) }
                 }
             }
         } catch (e: Throwable) {
             if (e is kotlinx.coroutines.CancellationException) throw e // annulation : ne pas masquer
-            failIfPending(id) { e.message ?: e.javaClass.simpleName }
+            failIfPending(id) { failureDetailsOf(e) }
             if (!committed) runCatching { request.output.delete() } // pas de résidu d'étape
             return
         }
         if (!committed) runCatching { request.output.delete() } // étape périmée ou échec : pas de résidu
         val stalled = _state.value
         if (stalled is ShowState.Rendering && stalled.predictionId == id && isPending(id)) {
-            failIfPending(id) { "Le rendu s'est arrêté sans résultat" }
+            failIfPending(id) { FailureDetails("Le rendu s'est arrêté sans résultat") }
         }
     }
 
@@ -225,8 +266,11 @@ class ShowEngine(
     }
 
     /** Échec seulement si [id] est toujours en attente — pending.json est CONSERVÉ (retry possible). */
-    private fun failIfPending(id: String, message: () -> String) {
-        stateIfPending(id) { _state.value = ShowState.Failed(id, message()) }
+    private fun failIfPending(id: String, details: () -> FailureDetails) {
+        stateIfPending(id) {
+            val d = details()
+            _state.value = ShowState.Failed(id, d.message, d.errorType, d.causeType, d.causeMessage, d.errorCodeName)
+        }
     }
 
     /** Diagnostic : dessine les coins suivis dans la vidéo rendue (réglage « Diagnostic »). */

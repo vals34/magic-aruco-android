@@ -58,7 +58,7 @@ class SetupViewModelTest {
         d.analyzerResult = { AnalysisProgress.Failed(IllegalStateException("décodeur absent")) }
         val vm = SetupViewModel(d, main.dispatcher)
         vm.importVideo { null }
-        assertEquals("Impossible d'importer cette vidéo", vm.ui.value.message)
+        assertEquals("Impossible d'importer cette vidéo. La vidéo précédente est conservée.", vm.ui.value.message)
         vm.importVideo { "v".byteInputStream() }
         vm.analyze()
         assertEquals(AnalysisUi.Failed("décodeur absent"), vm.ui.value.analysis)

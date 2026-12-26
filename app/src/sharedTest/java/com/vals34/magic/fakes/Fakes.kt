@@ -90,12 +90,17 @@ class FakeEmitterEndpoint : EmitterEndpoint {
     val sent = mutableListOf<Prediction>()
     var connectResult: Result<Unit> = Result.success(Unit)
     var sendResult: Result<Unit> = Result.success(Unit)
+    var duringSend: (() -> Unit)? = null
     var lastCode: String? = null
     var lastPairing: PairingInfo? = null
     override suspend fun connect(pairing: PairingInfo): Result<Unit> { lastPairing = pairing; return connectResult.also { onConnect(it) } }
     override suspend fun connectByCode(code: String): Result<Unit> { lastCode = code; return connectResult.also { onConnect(it) } }
     private fun onConnect(r: Result<Unit>) { if (r.isSuccess) state.value = LinkState.Connected("récepteur") }
-    override suspend fun send(prediction: Prediction): Result<Unit> { if (sendResult.isSuccess) sent += prediction; return sendResult }
+    override suspend fun send(prediction: Prediction): Result<Unit> {
+        duringSend?.invoke()
+        if (sendResult.isSuccess) sent += prediction
+        return sendResult
+    }
     override fun close() { state.value = LinkState.Stopped }
 }
 

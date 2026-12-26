@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.activity.ComponentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,6 +22,7 @@ import com.vals34.magic.data.InMemorySettingsStore
 import com.vals34.magic.data.QualitySummary
 import com.vals34.magic.data.Role
 import com.vals34.magic.data.SlotConfig
+import com.vals34.magic.data.SlotQuality
 import com.vals34.magic.fakes.FakeDeps
 import com.vals34.magic.link.ContentType
 import com.vals34.magic.link.Prediction
@@ -77,11 +79,14 @@ class AppFlowTest {
     fun receiverShowRendersPredictionAndShowsPlayer() {
         val d = deps(Role.RECEIVER)
         d.store.importBase("v".byteInputStream())
-        d.store.saveAnalysis(TrackData(1080, 1920, 0, listOf(FrameTrack(0, emptyList()))), QualitySummary(emptyList(), emptyList()))
+        d.store.saveAnalysis(TrackData(1080, 1920, 0, listOf(FrameTrack(0, emptyList()))), QualitySummary(listOf(SlotQuality(0, 0.95f, 100, 85f)), emptyList()))
         d.store.saveSlots(listOf(SlotConfig(0, type = ContentType.CARD, defaultValue = "AS")))
         d.engine.launcher = { CoroutineScope(Dispatchers.Main).launch { d.engine.runPending() } }
         rule.setContent { MagicApp(d) }
         rule.onNodeWithText("5. Mode show").assertIsEnabled().performClick()
+        // v0.8 : « Mode show » ouvre la vérification avant spectacle, puis un appui démarre.
+        rule.onNodeWithText("Vérification avant spectacle").assertExists()
+        rule.onNodeWithTag("preflight-start").performScrollTo().assertIsEnabled().performClick()
         rule.onNodeWithText("482 915").assertExists()
         d.receiver.deliver(Prediction("p1", listOf(SlotContent(0, ContentType.CARD, "QH"))))
         rule.waitUntil(5_000) { d.engine.state.value is com.vals34.magic.show.ShowState.Ready }

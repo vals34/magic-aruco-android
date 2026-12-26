@@ -57,6 +57,7 @@ import com.vals34.magic.ui.emitter.EmitterConnectScreen
 import com.vals34.magic.ui.emitter.EmitterInputScreen
 import com.vals34.magic.ui.emitter.EmitterViewModel
 import com.vals34.magic.ui.receiver.AnalysisScreen
+import com.vals34.magic.ui.receiver.AnalysisUi
 import com.vals34.magic.ui.receiver.ReceiverHomeScreen
 import com.vals34.magic.ui.receiver.RecordRoute
 import com.vals34.magic.ui.gallery.GalleryHost
@@ -119,6 +120,7 @@ object Routes {
     const val ANALYSIS = "analysis"
     const val SLOTS = "slots"
     const val SHOW = "show"
+    const val PREFLIGHT = "preflight"
     const val SETTINGS = "settings"
     const val MANUAL = "manual"
     const val EMITTER = "emitter"
@@ -197,7 +199,10 @@ fun MagicApp(deps: MagicDeps, entry: Entry = Entry.OPERATOR) {
                     onSolo = { nav.navigate(Routes.MANUAL) },
                 )
             }
-            composable(Routes.SHOW) { ShowRoute(deps, onManualTest = { nav.navigate(Routes.MANUAL) }) { if (!nav.popBackStack()) nav.goHome(Role.RECEIVER) } }
+            composable(Routes.SHOW) { entry ->
+                ShowRoute(deps, nav, entry, onManualTest = { nav.navigate(Routes.MANUAL) }) { if (!nav.popBackStack()) nav.goHome(Role.RECEIVER) }
+            }
+            composable(Routes.PREFLIGHT) { entry -> PreflightRoute(deps, nav, entry) }
             composable(Routes.SETTINGS) {
                 val ctx = LocalContext.current
                 val setup = setupVm(deps)
@@ -277,6 +282,10 @@ private fun NavHostController.goHome(role: Role) {
     navigate(Routes.home(role)) { popUpTo(0) { inclusive = true } }
 }
 
+@Composable
+private fun entryShowVm(deps: MagicDeps, entry: androidx.navigation.NavBackStackEntry): ShowViewModel =
+    viewModel<ShowViewModel>(viewModelStoreOwner = entry, factory = viewModelFactory { initializer { ShowViewModel(deps) } })
+
 /** VM de préparation partagé par les écrans du récepteur (portée : activité). */
 @Composable
 private fun setupVm(deps: MagicDeps): SetupViewModel {
@@ -308,12 +317,92 @@ private fun ReceiverHomeRoute(deps: MagicDeps, nav: NavHostController) {
         onVideo = { nav.navigate(Routes.VIDEO) },
         onAnalysis = { nav.navigate(Routes.ANALYSIS) },
         onSlots = { nav.navigate(Routes.SLOTS) },
-        onShow = { nav.navigate(Routes.SHOW) },
+        onShow = { nav.navigate(Routes.PREFLIGHT) },
         onSettings = { nav.navigate(Routes.SETTINGS) },
         onSolo = { nav.navigate(Routes.MANUAL) },
         onGallery = {
             if (!nav.popBackStack(Routes.GALLERY, inclusive = false)) nav.navigate(Routes.GALLERY) { popUpTo(Routes.RECEIVER) { inclusive = true } }
         },
+    )
+}
+
+@Composable
+private fun PreflightRoute(deps: MagicDeps, nav: NavHostController, entry: androidx.navigation.NavBackStackEntry) {
+    // UN SEUL ShowViewModel pour la vérification et le mode show, rattaché à l'entrée PREFLIGHT :
+    // il démarre l'écoute, collecte les prédictions et publie l'état ; onCleared() la libère.
+    val showVm = entryShowVm(deps, entry)
+    val showUi by showVm.ui.collectAsStateWithLifecycle()
+    val setup = setupVm(deps)
+    val ui by setup.ui.collectAsStateWithLifecycle()
+    val settings by deps.settings.settings.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var resumeTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { setup.refresh() }
+    // Au retour sur l'écran (réglages, chargeur branché…), tout est relu.
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                setup.refresh()
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    // Batterie suivie en direct tant que l'écran est affiché.
+    var battery by remember { mutableStateOf(com.vals34.magic.device.DeviceChecks.battery(ctx)) }
+    DisposableEffect(ctx) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, intent: android.content.Intent?) {
+                battery = com.vals34.magic.device.DeviceChecks.batteryFrom(intent)
+            }
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                ctx, receiver,
+                android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+        onDispose { runCatching { ctx.unregisterReceiver(receiver) } }
+    }
+    val summary = (ui.analysis as? AnalysisUi.Done)?.summary
+    val worst = summary?.let { s ->
+        ui.enabledSlots.map { s.forMarker(it.markerId).grade }.maxByOrNull { it.ordinal }
+    } ?: com.vals34.magic.data.Grade.GREEN
+    // Lu à chaque recomposition (dont ON_RESUME) : espace libre et optimisation batterie à jour.
+    val freeBytes = resumeTick.let { deps.store.dir.usableSpace }
+    val ignores = resumeTick.let { com.vals34.magic.device.DeviceChecks.ignoresBatteryOptimizations(ctx) }
+    val input = com.vals34.magic.show.PreflightInput(
+        videoReady = ui.hasBaseVideo,
+        trackReady = ui.analysis is AnalysisUi.Done,
+        trackGrade = worst,
+        freeBytes = freeBytes,
+        batteryPercent = battery.first,
+        charging = battery.second,
+        ignoresBatteryOptimizations = ignores,
+        pinEnabled = settings.askCode,
+        pinIsDefault = settings.codeMatches(com.vals34.magic.data.CodeHash.DEFAULT_CODE),
+        linkPaired = showUi.link is com.vals34.magic.link.LinkState.Connected,
+    )
+    val checks = com.vals34.magic.show.PreflightRules.evaluate(input)
+    com.vals34.magic.ui.receiver.PreflightScreen(
+        checks = checks,
+        onFix = { c ->
+            when (val target = com.vals34.magic.ui.receiver.preflightFixTarget(c.id)) {
+                "storage_settings" -> runCatching {
+                    ctx.startActivity(Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                "battery_settings" -> OemBackgroundHelper.openBatterySettings(ctx)
+                null -> Unit // « link » reste sur cet écran (QR et code d'appairage affichés)
+                else -> nav.navigate(target)
+            }
+        },
+        onStart = { nav.navigate(Routes.SHOW) },
+        onBack = { nav.popBackStack() },
+        pairing = showUi.pairing.takeIf { showUi.link !is com.vals34.magic.link.LinkState.Connected },
+        qr = { p -> runCatching { BarcodeEncoder().encodeBitmap(p.toQrPayload(), BarcodeFormat.QR_CODE, 512, 512) }.getOrNull() },
     )
 }
 
@@ -348,8 +437,19 @@ private fun sharePdf(ctx: Context, pdf: MarkerSheetPdf): String? = runCatching {
 }.getOrElse { "PDF impossible : ${it.message ?: "module :vision pas encore intégré"}" }
 
 @Composable
-private fun ShowRoute(deps: MagicDeps, onManualTest: () -> Unit, onExit: () -> Unit) {
-    val vm = showVm(deps)
+private fun ShowRoute(
+    deps: MagicDeps,
+    nav: NavHostController,
+    entry: androidx.navigation.NavBackStackEntry,
+    onManualTest: () -> Unit,
+    onExit: () -> Unit,
+) {
+    // Reprend le ShowViewModel de l'entrée PREFLIGHT si elle est dans la pile (même écoute, même
+    // rendu, pas de second collecteur) ; sinon crée le sien comme avant.
+    val preflight = remember(nav, entry) {
+        runCatching { nav.getBackStackEntry(Routes.PREFLIGHT) }.getOrNull()
+    }
+    val vm = if (preflight != null) entryShowVm(deps, preflight) else showVm(deps)
     val ui by vm.ui.collectAsStateWithLifecycle()
     val view = LocalView.current
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
