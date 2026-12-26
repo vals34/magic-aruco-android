@@ -128,4 +128,42 @@ class ReplayNetworkFailureTest {
         waitFor("second rendu prêt") { d.engine.state.value is ShowState.Ready }
         assertEquals("second rendu effectué", 2, d.fakeRenderer.requests.size)
     }
+
+    @Test
+    fun receiverRetryThenReplayKeepsSameIdAndDoesNotRenderAgain() {
+        val d = readyDeps()
+        d.fakeRenderer.failWith = IllegalStateException("décodeur")
+        val show = ShowViewModel(d)
+        val emitter = EmitterViewModel(d)
+        emitter.connectCode("482915")
+        emitter.pickCard("AH")
+        emitter.send()
+        val first = d.emitter.sent.single()
+        d.receiver.deliver(first)
+        waitFor("premier rendu en échec") { d.engine.state.value is ShowState.Failed }
+        waitFor("statut Error publié") { d.receiver.published.any { it is com.vals34.magic.link.ReceiverStatus.Error } }
+        val err = d.receiver.published.last { it is com.vals34.magic.link.ReceiverStatus.Error } as com.vals34.magic.link.ReceiverStatus.Error
+        d.emitter.receiverStatus.tryEmit(err)
+        waitFor("erreur retenue") { emitter.ui.value.renderFailed }
+        assertEquals(1, d.fakeRenderer.requests.size)
+
+        // Le magicien appuie sur « Réessayer » sur le téléphone de show : le récepteur relance son rendu.
+        d.fakeRenderer.failWith = null
+        show.retry()
+        waitFor("rendu relancé côté récepteur") { d.engine.state.value is ShowState.Ready }
+        d.emitter.receiverStatus.tryEmit(com.vals34.magic.link.ReceiverStatus.Rendering(1f))
+        d.emitter.receiverStatus.tryEmit(com.vals34.magic.link.ReceiverStatus.Ready)
+        waitFor("réussite du récepteur efface l'erreur") { !emitter.ui.value.renderFailed }
+        assertEquals(2, d.fakeRenderer.requests.size)
+
+        // « Rejouer » renvoie le même identifiant : rien à re-rendre.
+        emitter.replay()
+        waitFor("renvoi accepté") { emitter.ui.value.delivery == Delivery.RECEIVED }
+        val second = d.emitter.sent.last()
+        assertEquals("même identifiant", first.id, second.id)
+        d.receiver.deliver(second)
+        Thread.sleep(200)
+        assertEquals("aucun rendu de plus", 2, d.fakeRenderer.requests.size)
+        assertTrue(d.engine.state.value is ShowState.Ready)
+    }
 }

@@ -47,7 +47,14 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
         viewModelScope.launch {
             endpoint.receiverStatus.collect { s ->
                 _ui.update {
-                    it.copy(receiver = s, renderFailed = if (s is ReceiverStatus.Error) true else it.renderFailed)
+                    it.copy(
+                        receiver = s,
+                        renderFailed = when (s) {
+                            is ReceiverStatus.Error -> true
+                            is ReceiverStatus.Rendering, ReceiverStatus.Ready, ReceiverStatus.Playing -> false
+                            else -> it.renderFailed
+                        },
+                    )
                 }
             }
         }
