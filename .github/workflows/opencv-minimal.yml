@@ -3,8 +3,6 @@ name: OpenCV minimal (point 8)
 # Workflow séparé, uniquement sur la branche perf/v08-opencv ou à la main.
 # Ne modifie pas ci.yml. Aucun secret.
 on:
-  push:
-    branches: [perf/v08-opencv]
   workflow_dispatch:
     inputs:
       rebuild:

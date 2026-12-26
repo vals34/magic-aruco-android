@@ -1,0 +1,52 @@
+name: OpenCV parity (point 8)
+
+# Comparaison seule : aucune compilation d'OpenCV.
+# Reprend l'artefact opencv-minimal du run 51910680514 (AAR réduit déjà compilé), vérifie son
+# empreinte complète, puis compare les détections officiel vs réduit sur API 29 et 30.
+on:
+  push:
+    branches: [perf/v08-opencv]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  parity-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [29, 30]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: opencv-minimal
+          run-id: 51910680514
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: vals34/magic-aruco-android
+          path: .
+      - name: Vérifier l'empreinte complète de l'AAR réduit
+        run: |
+          set -euo pipefail
+          echo "abb812c895fc66ffa2b2a06ddd1a3cc773a7fe4fff5947c7f37b46750a563011  opencv-minimal-4.14.0.aar" | sha256sum -c -
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: google_apis
+          script: bash .github/scripts/opencv-minimal-check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: opencv-parity-api${{ matrix.api-level }}
+          path: parity-out/**

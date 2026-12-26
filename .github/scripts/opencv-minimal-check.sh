@@ -16,9 +16,12 @@ run_dump() {
   adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
   adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
   adb shell mkdir -p "$REMOTE_DIR"
-  echo "$variant $name : libopencv dans l'APK = $(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libopencv_java4.so | sha256sum | cut -d' ' -f1)"
+  local libhash
+  libhash="$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libopencv_java4.so | sha256sum | cut -d' ' -f1)"
+  echo "$libhash" > "parity-out/$out.libsha"
+  echo "$variant $name : libopencv dans l'APK = $libhash"
   adb shell rm -f "$REMOTE_DIR/$out"
-  rm -f "parity-out/$name"
+  rm -f "parity-out/$out"
   local instr
   instr="$(adb shell am instrument -w \
     -e class com.vals34.magic.OpencvParityDumpTest \
@@ -30,9 +33,9 @@ run_dump() {
     echo "ÉCHEC : am instrument n'a pas rendu 'OK (1 test)' ($variant $name)" >&2
     exit 1
   fi
-  adb pull "$REMOTE_DIR/$out" "parity-out/$name" >/dev/null
-  test -s "parity-out/$name"
-  local header; header="$(head -1 "parity-out/$name")"
+  adb pull "$REMOTE_DIR/$out" "parity-out/$out" >/dev/null
+  test -s "parity-out/$out"
+  local header; header="$(head -1 "parity-out/$out")"
   local frames markers
   frames="$(printf '%s\n' "$header" | sed -nE 's/.*frames=([0-9]+).*/\1/p')"
   markers="$(printf '%s\n' "$header" | sed -nE 's/.* markers=([0-9]+).*/\1/p')"
@@ -41,7 +44,7 @@ run_dump() {
     echo "ÉCHEC : relevé vide ou trop pauvre (frames=$frames markers=$markers) pour $variant $name" >&2
     exit 1
   fi
-  echo "$variant $name : $(wc -l < "parity-out/$name") lignes, sha256 $(sha256sum "parity-out/$name" | cut -d' ' -f1)"
+  echo "$variant $name : $(wc -l < "parity-out/$out") lignes, sha256 $(sha256sum "parity-out/$out" | cut -d' ' -f1)"
 }
 
 # Écart maximal en pixels entre deux relevés (structure identique supposée) ; sortie 2 si structure diffère.
@@ -110,6 +113,10 @@ for clip in testkit/clips/6x6_nishant2_handheld_fast.mp4 testkit/clips/6x6_nisha
   fi
 
   run_dump minimal "$PWD/opencv-minimal-4.14.0.aar" "$name" "minimal-$name.txt"
+  if [ "$(cat "parity-out/official1-$name.txt.libsha")" = "$(cat "parity-out/minimal-$name.txt.libsha")" ]; then
+    echo "ÉCHEC : même libopencv_java4.so dans les APK officiel et réduit ($name)" >&2
+    exit 1
+  fi
   if cmp -s "parity-out/official1-$name.txt" "parity-out/minimal-$name.txt"; then
     echo "IDENTIQUE (bit à bit): $name (officiel vs réduit)"
   else
