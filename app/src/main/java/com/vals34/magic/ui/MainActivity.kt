@@ -326,22 +326,58 @@ private fun PreflightRoute(deps: MagicDeps, nav: NavHostController) {
     val ui by setup.ui.collectAsStateWithLifecycle()
     val settings by deps.settings.settings.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
-    LaunchedEffect(Unit) { setup.refresh() }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val endpoint = remember { deps.receiverEndpoint() }
     val link by endpoint.state.collectAsStateWithLifecycle()
+    var pairing by remember { mutableStateOf<com.vals34.magic.link.PairingInfo?>(null) }
+    var resumeTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // L'écoute démarre dès la vérification (même serveur partagé que ShowViewModel, sans second serveur).
+    LaunchedEffect(Unit) {
+        runCatching { endpoint.start() }.onSuccess { pairing = it }
+        setup.refresh()
+    }
+    // Au retour sur l'écran (réglages, chargeur branché…), tout est relu.
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                setup.refresh()
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    // Batterie suivie en direct tant que l'écran est affiché.
+    var battery by remember { mutableStateOf(com.vals34.magic.device.DeviceChecks.battery(ctx)) }
+    DisposableEffect(ctx) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, intent: android.content.Intent?) {
+                battery = com.vals34.magic.device.DeviceChecks.batteryFrom(intent)
+            }
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                ctx, receiver,
+                android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+        onDispose { runCatching { ctx.unregisterReceiver(receiver) } }
+    }
     val summary = (ui.analysis as? AnalysisUi.Done)?.summary
     val worst = summary?.let { s ->
         ui.enabledSlots.map { s.forMarker(it.markerId).grade }.maxByOrNull { it.ordinal }
     } ?: com.vals34.magic.data.Grade.GREEN
-    val (batteryPercent, charging) = remember { com.vals34.magic.device.DeviceChecks.battery(ctx) }
-    val ignores = remember { com.vals34.magic.device.DeviceChecks.ignoresBatteryOptimizations(ctx) }
+    // Lu à chaque recomposition (dont ON_RESUME) : espace libre et optimisation batterie à jour.
+    val freeBytes = resumeTick.let { deps.store.dir.usableSpace }
+    val ignores = resumeTick.let { com.vals34.magic.device.DeviceChecks.ignoresBatteryOptimizations(ctx) }
     val input = com.vals34.magic.show.PreflightInput(
         videoReady = ui.hasBaseVideo,
         trackReady = ui.analysis is AnalysisUi.Done,
         trackGrade = worst,
-        freeBytes = deps.store.dir.usableSpace,
-        batteryPercent = batteryPercent,
-        charging = charging,
+        freeBytes = freeBytes,
+        batteryPercent = battery.first,
+        charging = battery.second,
         ignoresBatteryOptimizations = ignores,
         pinEnabled = settings.askCode,
         pinIsDefault = settings.codeMatches(com.vals34.magic.data.CodeHash.DEFAULT_CODE),
@@ -351,19 +387,19 @@ private fun PreflightRoute(deps: MagicDeps, nav: NavHostController) {
     com.vals34.magic.ui.receiver.PreflightScreen(
         checks = checks,
         onFix = { c ->
-            when (c.id) {
-                "video" -> nav.navigate(Routes.VIDEO)
-                "track" -> nav.navigate(Routes.ANALYSIS)
-                "storage" -> runCatching {
+            when (val target = com.vals34.magic.ui.receiver.preflightFixTarget(c.id)) {
+                "storage_settings" -> runCatching {
                     ctx.startActivity(Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                "battery", "battery_optim" -> OemBackgroundHelper.openBatterySettings(ctx)
-                "pin" -> nav.navigate(Routes.SETTINGS)
-                "link" -> nav.navigate(Routes.SHOW)
+                "battery_settings" -> OemBackgroundHelper.openBatterySettings(ctx)
+                null -> Unit // « link » reste sur cet écran (QR et code d'appairage affichés)
+                else -> nav.navigate(target)
             }
         },
         onStart = { nav.navigate(Routes.SHOW) },
         onBack = { nav.popBackStack() },
+        pairing = pairing,
+        qr = { p -> runCatching { BarcodeEncoder().encodeBitmap(p.toQrPayload(), BarcodeFormat.QR_CODE, 512, 512) }.getOrNull() },
     )
 }
 

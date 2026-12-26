@@ -68,8 +68,11 @@ class SetupViewModel(
     }
 
     fun onRecorded() {
-        val ok = store.commitRecorded()
-        _ui.value = load().copy(message = if (ok) "Vidéo enregistrée. Lancez l'analyse." else "L'enregistrement a échoué. La vidéo précédente est conservée.")
+        // Le déplacement atomique du fichier se fait hors du fil principal (grosse vidéo).
+        viewModelScope.launch {
+            val ok = withContext(io) { store.commitRecorded() }
+            _ui.value = load().copy(message = if (ok) "Vidéo enregistrée. Lancez l'analyse." else "L'enregistrement a échoué. La vidéo précédente est conservée.")
+        }
     }
 
     fun analyze() {

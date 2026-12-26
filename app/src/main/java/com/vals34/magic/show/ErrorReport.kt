@@ -3,8 +3,9 @@ package com.vals34.magic.show
 /**
  * Rapport de diagnostic lisible par le magicien (v0.8). Il ne doit JAMAIS contenir la
  * prédiction, le code PIN, le code ou le secret d'appairage, un numéro de téléphone, une
- * adresse IP ni un nom de fichier de l'utilisateur : [sanitize] masque ces éléments et
- * [build] n'accepte que les champs autorisés (liste blanche).
+ * adresse IP ni un nom de fichier de l'utilisateur : seuls les TEXTES LIBRES (messages
+ * d'erreur, cause) sont expurgés par [sanitize] ; les champs connus (version, modèle,
+ * Android, date, dimensions) sont écrits tels quels.
  */
 data class DeviceInfo(
     val appVersion: String = "",
@@ -21,11 +22,13 @@ data class FailureContext(
     val message: String,
     val causeType: String? = null,
     val causeMessage: String? = null,
+    val errorCodeName: String? = null,
     val dateIso: String = "",
 )
 
 object ErrorReport {
     const val MAX_CHARS = 1000
+    const val MAX_STACK_LINES = 15
 
     private val IPV4 = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""")
     private val PHONE_FR = Regex("""(?<!\d)(?:\+33|0[1-9])(?:[ .-]?\d{2}){4}(?!\d)""")
@@ -34,12 +37,13 @@ object ErrorReport {
     private val PATH = Regex("""(?:/[\w.\-]+){2,}/?""")
 
     /**
-     * Masque ce qui ne doit pas figurer dans un rapport : valeurs fournies dans [redact],
-     * adresses IP, numéros de téléphone, chemins et noms de fichiers.
+     * Masque ce qui ne doit pas figurer dans un TEXTE LIBRE (message d'erreur, cause) :
+     * valeurs fournies dans [redact] (y compris d'un seul caractère), adresses IP, numéros
+     * de téléphone, chemins et noms de fichiers.
      */
     fun sanitize(text: String, redact: List<String> = emptyList()): String {
         var out = text
-        for (value in redact.map { it.trim() }.filter { it.length >= 2 }.sortedByDescending { it.length }) {
+        for (value in redact.map { it.trim() }.filter { it.isNotEmpty() }.sortedByDescending { it.length }) {
             out = out.replace(value, "[masqué]")
         }
         out = IPV4.replace(out, "[masqué]")
@@ -58,17 +62,19 @@ object ErrorReport {
             add("Téléphone : ${listOf(device.manufacturer, device.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "inconnu" }}")
             add("Android : ${device.androidVersion.ifBlank { "inconnu" }}")
             add("Étape : ${ctx.step}")
-            add("Erreur : ${ctx.errorType}: ${ctx.message}")
+            add("Erreur : ${ctx.errorType}: ${sanitize(ctx.message, redact)}")
+            if (ctx.errorCodeName != null) add("Code : ${ctx.errorCodeName}")
             if (ctx.causeType != null || ctx.causeMessage != null) {
-                add("Cause : ${listOfNotNull(ctx.causeType, ctx.causeMessage).joinToString(": ")}")
+                val causeMsg = ctx.causeMessage?.let { sanitize(it, redact) }
+                add("Cause : ${listOfNotNull(ctx.causeType, causeMsg).joinToString(": ")}")
             }
             val dims = if (video.width > 0 && video.height > 0) "${video.width}x${video.height}" else "inconnues"
             add("Vidéo : $dims, codec ${video.codec.ifBlank { "inconnu" }}")
         }
-        return sanitize(lines.joinToString("\n"), redact)
+        return lines.joinToString("\n").take(MAX_CHARS)
     }
 
-    fun fromThrowable(step: String, error: Throwable, dateIso: String): FailureContext {
+    fun fromThrowable(step: String, error: Throwable, dateIso: String, errorCodeName: String? = null): FailureContext {
         val cause = error.cause
         return FailureContext(
             step = step,
@@ -76,12 +82,15 @@ object ErrorReport {
             message = error.message ?: "",
             causeType = cause?.javaClass?.simpleName,
             causeMessage = cause?.message,
+            errorCodeName = errorCodeName,
             dateIso = dateIso,
         )
     }
 
-    fun buildCrash(device: DeviceInfo, threadName: String, error: Throwable, dateIso: String): String {
-        val base = build(device, VideoInfo(), fromThrowable("application", error, dateIso), redact = listOf(threadName))
-        return base
+    /** Rapport de plantage : build + [MAX_STACK_LINES] premières lignes de pile (classe.méthode:ligne). */
+    fun buildCrash(device: DeviceInfo, error: Throwable, dateIso: String, redact: List<String> = emptyList()): String {
+        val head = build(device, VideoInfo(), fromThrowable("application", error, dateIso), redact)
+        val stack = error.stackTrace.take(MAX_STACK_LINES).map { "${it.className}.${it.methodName}:${it.lineNumber}" }
+        return if (stack.isEmpty()) head else head + "\nPile :\n" + stack.joinToString("\n")
     }
 }

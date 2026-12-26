@@ -41,6 +41,12 @@ class CrashLogTest {
         assertTrue(text.contains("0.8.0"))
         assertFalse(text.contains("Dame de coeur"))
         assertFalse(text.contains("482915"))
+        // Les 15 premières lignes de pile (classe.méthode:ligne) sont ajoutées, sans plus.
+        assertTrue(text.contains("Pile :"))
+        val stackLines = text.substringAfter("Pile :\n").lines()
+        assertTrue("au moins une ligne de pile", stackLines.size >= 1)
+        assertTrue("15 lignes de pile au plus", stackLines.size <= ErrorReport.MAX_STACK_LINES)
+        assertTrue("classe de test dans la pile", text.contains("CrashLogTest"))
     }
 
     @Test

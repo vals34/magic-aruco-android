@@ -167,6 +167,17 @@ class ManualTestAndStatusTest {
     }
 
     @Test
+    fun copiedEmptyReportIsStillSanitized() {
+        val text = com.vals34.magic.ui.emitter.emitterErrorReportText(
+            ReceiverStatus.Error("échec sur 192.168.1.42 fichier /storage/emulated/0/DCIM/secret_video.mp4"),
+        )
+        assertTrue(text.contains("[masqué]"))
+        assertTrue(!text.contains("192.168.1.42"))
+        assertTrue(!text.contains("secret_video.mp4"))
+        assertTrue(!text.contains("/storage/emulated/0/DCIM"))
+    }
+
+    @Test
     fun showStatusTellsPerformerTheAppIsAlive() {
         assertEquals("• En attente · émetteur connecté", showStatusLabel(ShowState.Waiting, connected = true))
         assertEquals("• Préparation…", showStatusLabel(ShowState.Rendering("p", 0.63f), connected = true))

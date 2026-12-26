@@ -83,6 +83,32 @@ class ShowViewModelTest {
     }
 
     @Test
+    fun failureKeepsTypeCauseAndExportErrorCode() {
+        val base = FakeDeps(tmp.newFolder())
+        base.store.importBase("v".byteInputStream())
+        base.store.saveAnalysis(TrackData(1080, 1920, 90, listOf(FrameTrack(0, emptyList()))), QualitySummary(emptyList(), emptyList()))
+        base.store.saveSlots(listOf(SlotConfig(0, type = ContentType.CARD, defaultValue = "AS")))
+        // ExportException Media3 construite par réflexion (dépendance runtime de :render).
+        val export = runCatching {
+            val cls = Class.forName("androidx.media3.transformer.ExportException")
+            cls.getMethod("createForUnexpected", Exception::class.java)
+                .invoke(null, IllegalStateException("cause du décodeur")) as Throwable
+        }.getOrNull()
+        base.fakeRenderer.failWith = export ?: IllegalStateException("sans media3", IllegalArgumentException("cause du décodeur"))
+        base.engine.launcher = { CoroutineScope(Dispatchers.Main).launch { base.engine.runPending() } }
+        val vm = ShowViewModel(base)
+        base.engine.submit(Prediction("p1", listOf(SlotContent(0, ContentType.CARD, "QH"))))
+        val failed = base.engine.state.value as ShowState.Failed
+        assertTrue("type conservé : ${failed.errorType}", failed.errorType != null)
+        assertTrue("cause conservée", failed.causeType != null && failed.causeMessage != null)
+        if (export != null) {
+            assertTrue("code ExportException : ${failed.errorCodeName}", failed.errorCodeName != null)
+            val err = base.receiver.published.last() as ReceiverStatus.Error
+            assertTrue(err.report.contains("Code : "))
+        }
+    }
+
+    @Test
     fun linkErrorIsShown() {
         val d = object : com.vals34.magic.MagicDeps by FakeDeps(tmp.newFolder()) {
             override fun receiverEndpoint() = object : com.vals34.magic.link.ReceiverEndpoint by com.vals34.magic.fakes.FakeReceiverEndpoint() {

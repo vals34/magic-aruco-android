@@ -62,8 +62,11 @@ class ShowViewModel(private val deps: MagicDeps) : ViewModel() {
                 video = deps.videoInfo(),
                 ctx = FailureContext(
                     step = "rendu",
-                    errorType = "Échec du rendu",
+                    errorType = s.errorType ?: "Échec du rendu",
                     message = s.message,
+                    causeType = s.causeType,
+                    causeMessage = s.causeMessage,
+                    errorCodeName = s.errorCodeName,
                     dateIso = java.time.OffsetDateTime.now().format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME),
                 ),
                 redact = deps.redactionValues(),

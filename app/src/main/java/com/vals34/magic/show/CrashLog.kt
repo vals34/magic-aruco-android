@@ -30,17 +30,7 @@ object CrashLog {
         runCatching {
             val dev = runCatching { device() }.getOrDefault(DeviceInfo())
             val redact = runCatching { redactions() }.getOrDefault(emptyList())
-            val cause = error.cause
-            val ctx = FailureContext(
-                step = "application",
-                errorType = error.javaClass.simpleName,
-                message = error.message ?: "",
-                causeType = cause?.javaClass?.simpleName,
-                causeMessage = cause?.message,
-                dateIso = now(),
-            )
-            val text = ErrorReport.build(dev, VideoInfo(), ctx, redact) +
-                "\nThread : " + ErrorReport.sanitize(thread.name, redact)
+            val text = ErrorReport.buildCrash(dev, error, now(), redact)
             file.parentFile?.mkdirs()
             file.writeText(text)
         }

@@ -42,6 +42,7 @@ import com.vals34.magic.link.ContentType
 import com.vals34.magic.link.LinkState
 import com.vals34.magic.link.ReceiverStatus
 import com.vals34.magic.overlay.Cards
+import com.vals34.magic.show.ErrorReport
 import com.vals34.magic.ui.components.CardPicker
 import com.vals34.magic.ui.components.StatusLine
 import com.vals34.magic.ui.theme.LocalStatusColors
@@ -148,7 +149,7 @@ fun EmitterInputScreen(
                             ) { Text("Relancer") }
                             TextButton(
                                 onClick = {
-                                    clipboard.setText(AnnotatedString(err.report.ifBlank { EmitterViewModel.explainReceiverError(err.message) }))
+                                    clipboard.setText(AnnotatedString(emitterErrorReportText(err)))
                                     copied = true
                                 },
                                 modifier = Modifier.testTag("emitter-copy-report"),
@@ -201,3 +202,11 @@ private fun label(type: ContentType, value: String) = when (type) {
     ContentType.CARD -> Cards.short(value)
     else -> value.take(8)
 }
+
+/**
+ * Texte copié par « Copier le rapport » sur une erreur du récepteur. Même quand le rapport est
+ * vide (ancien récepteur 0.7.0), le texte passe par [ErrorReport.sanitize] (IP, téléphone,
+ * chemins, noms de fichiers masqués).
+ */
+fun emitterErrorReportText(err: ReceiverStatus.Error): String =
+    ErrorReport.sanitize(err.report.ifBlank { EmitterViewModel.explainReceiverError(err.message) })

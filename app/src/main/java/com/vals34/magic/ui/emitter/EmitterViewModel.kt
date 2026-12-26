@@ -100,11 +100,18 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
         deliver(Prediction(newId(), normalized))
     }
 
-    /** Renvoie la dernière prédiction (même id) : le récepteur réaffiche la vidéo déjà prête sans refaire le rendu. */
+    /**
+     * Renvoie la dernière prédiction. Si la vidéo est déjà prête, même identifiant (le récepteur
+     * réaffiche sans refaire le rendu). Après une ERREUR, nouvel identifiant avec le même contenu :
+     * le récepteur ne déduplique pas (le rejet sur `seenIds` ferait croire à un succès) et un
+     * récepteur 0.7.0 accepte aussi un nouvel id.
+     */
     fun replay() {
-        val last = _ui.value.lastSent ?: return
-        if (_ui.value.delivery == Delivery.SENDING) return
-        deliver(last)
+        val ui = _ui.value
+        val last = ui.lastSent ?: return
+        if (ui.delivery == Delivery.SENDING) return
+        val afterError = ui.receiver is ReceiverStatus.Error || ui.delivery == Delivery.FAILED
+        deliver(if (afterError) last.copy(id = newId()) else last)
     }
 
     private fun deliver(p: Prediction) {

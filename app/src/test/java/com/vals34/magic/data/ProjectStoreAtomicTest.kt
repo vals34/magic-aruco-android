@@ -34,17 +34,29 @@ class ProjectStoreAtomicTest {
     }
 
     @Test
-    fun commitFailureKeepsOldVideoAndAnalysis() {
+    fun commitMovesRecordingWithoutCopy() {
         val s = readyStore()
-        // Enregistrement illisible : la copie atomique échoue au milieu.
+        s.recordingTarget().writeText("nouvelle")
+        assertTrue(s.commitRecorded())
+        assertEquals("nouvelle", s.baseVideo.readText())
+        assertFalse("l'enregistrement est déplacé, pas copié", s.recordingTarget().exists())
+        assertNull("l'analyse est invalidée après succès", s.loadTrack())
+    }
+
+    @Test
+    fun commitFailureKeepsRecordingOldVideoAndAnalysis() {
+        val s = readyStore()
         val rec = s.recordingTarget()
         rec.writeText("nouvelle")
-        assertTrue(rec.setReadable(false, false))
+        // Dossier non modifiable : le déplacement atomique échoue, rien ne doit être perdu.
+        assertTrue(s.dir.setWritable(false, false))
         try {
             assertFalse(s.commitRecorded())
             assertOldVideoAndTrackIntact(s)
+            assertTrue("l'enregistrement reste intact pour réessayer", rec.isFile)
+            assertEquals("nouvelle", rec.readText())
         } finally {
-            rec.setReadable(true, false)
+            s.dir.setWritable(true, false)
         }
     }
 
@@ -53,15 +65,6 @@ class ProjectStoreAtomicTest {
         val s = readyStore()
         assertFalse(s.commitRecorded())
         assertOldVideoAndTrackIntact(s)
-    }
-
-    @Test
-    fun commitSuccessReplacesVideoAndInvalidatesAnalysis() {
-        val s = readyStore()
-        s.recordingTarget().writeText("nouvelle")
-        assertTrue(s.commitRecorded())
-        assertEquals("nouvelle", s.baseVideo.readText())
-        assertNull("l'analyse est invalidée après succès", s.loadTrack())
     }
 
     @Test

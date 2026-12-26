@@ -59,23 +59,27 @@ class ProjectStore(val dir: File, private val trackIo: TrackIo = VisionTrackIo) 
     fun recordingTarget(): File = File(dir, "recording.mp4")
 
     /**
-     * Remplace la vidéo de base par l'enregistrement, atomiquement (via [AtomicOutput]).
-     * En cas d'échec, l'ancienne vidéo ET l'ancienne analyse restent intactes et la méthode
-     * renvoie false ; l'analyse n'est invalidée qu'après un remplacement réussi.
+     * Remplace la vidéo de base par l'enregistrement, par DÉPLACEMENT atomique (même dossier,
+     * aucun recopie). En cas d'échec, l'ancienne vidéo ET l'ancienne analyse restent intactes,
+     * l'enregistrement est conservé, et la méthode renvoie false ; l'analyse n'est invalidée
+     * qu'après un remplacement réussi.
      */
     fun commitRecorded(): Boolean {
         val rec = recordingTarget()
         if (!rec.isFile || rec.length() == 0L) return false
         return try {
-            AtomicOutput.write(baseVideo, minFreeBytes = 1) { tmp ->
-                rec.inputStream().use { inp -> tmp.outputStream().use { out -> inp.copyTo(out) } }
-            }
-            runCatching { rec.delete() }
+            java.nio.file.Files.move(
+                rec.toPath(), baseVideo.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
             invalidateAnalysis()
             true
         } catch (_: IOException) {
             false
         } catch (_: SecurityException) {
+            false
+        } catch (_: UnsupportedOperationException) {
             false
         }
     }

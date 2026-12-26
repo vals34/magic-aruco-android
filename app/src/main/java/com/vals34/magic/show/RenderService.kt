@@ -57,7 +57,7 @@ class RenderService : LifecycleService() {
             try {
                 runCatching { engine.runPending() }.onFailure {
                     Log.e(TAG, "rendu", it)
-                    engine.failPending(it.message ?: it.javaClass.simpleName)
+                    engine.failPending(it)
                 }
             } finally {
                 watcher.cancel()

@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.vals34.magic.show.CheckLevel
 import com.vals34.magic.show.PreflightCheck
@@ -73,6 +74,32 @@ class PreflightScreenTest {
     fun readyOnlyWhenNoFail() {
         assertTrue(PreflightRules.isShowReady(listOf(warn, ok)))
         assertTrue(!PreflightRules.isShowReady(listOf(fail, ok)))
+    }
+
+    @Test
+    fun linkTargetStaysOnPreflightNeverShow() {
+        assertTrue(com.vals34.magic.ui.receiver.preflightFixTarget("link") == null)
+        val all = listOf("video", "track", "storage", "battery", "battery_optim", "pin", "link")
+        for (id in all) {
+            val target = com.vals34.magic.ui.receiver.preflightFixTarget(id)
+            assertTrue("$id ne doit pas mener à SHOW", target != com.vals34.magic.ui.Routes.SHOW)
+        }
+        assertTrue(com.vals34.magic.ui.receiver.preflightFixTarget("video") == com.vals34.magic.ui.Routes.VIDEO)
+    }
+
+    @Test
+    fun pairingQrAndCodeAreShown() {
+        compose.setContent {
+            MagicTheme {
+                PreflightScreen(
+                    listOf(ok), onFix = {}, onStart = {}, onBack = {},
+                    pairing = com.vals34.magic.fakes.samplePairing(), qr = { null },
+                )
+            }
+        }
+        compose.onNodeWithTag("preflight-pairing").assertExists()
+        compose.onNodeWithText("482 915").assertExists()
+        compose.onNodeWithText("Relier le téléphone assistant").assertExists()
     }
 
     @Test

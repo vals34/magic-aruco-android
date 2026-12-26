@@ -104,4 +104,21 @@ class EmitterViewModelTest {
         d.emitter.receiverStatus.tryEmit(ReceiverStatus.Ready)
         assertEquals(ReceiverStatus.Ready, v.ui.value.receiver)
     }
+
+    @Test
+    fun replayAfterReceiverErrorUsesNewIdWithSameContent() {
+        val (d, v) = vm()
+        v.connectCode("482915")
+        v.pickCard("QH")
+        v.setText("Paris")
+        v.send()
+        val first = d.emitter.sent.single()
+        d.emitter.receiverStatus.tryEmit(ReceiverStatus.Error("rendu impossible"))
+        assertEquals(ReceiverStatus.Error("rendu impossible"), v.ui.value.receiver)
+        v.replay()
+        assertEquals(2, d.emitter.sent.size)
+        val second = d.emitter.sent.last()
+        assertTrue("nouvel identifiant", second.id != first.id)
+        assertEquals(first.slots, second.slots)
+    }
 }

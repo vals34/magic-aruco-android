@@ -81,7 +81,7 @@ class AndroidDeps(
             appScope.launch {
                 runCatching { engine.runPending() }.onFailure {
                     Log.e(TAG, "rendu (repli)", it)
-                    engine.failPending(it.message ?: it.javaClass.simpleName)
+                    engine.failPending(it)
                 }
             }
         }
@@ -128,8 +128,10 @@ class AndroidDeps(
     }
 
     override fun redactionValues(): List<String> = buildList {
-        add(pairingCode())
+        val code = pairingCode()
+        add(code)
         add(com.vals34.magic.data.CodeHash.DEFAULT_CODE)
+        add(runCatching { com.vals34.magic.link.LinkCrypto.b64url(com.vals34.magic.link.LinkCrypto.secretFromCode(code)) }.getOrDefault(""))
         runCatching { store.loadPending()?.slots?.map { it.value } }.getOrNull()?.let(::addAll)
         runCatching { store.loadSlots().map { it.defaultValue } }.getOrNull()?.let(::addAll)
     }.filter { it.isNotBlank() }
