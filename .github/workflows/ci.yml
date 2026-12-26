@@ -51,4 +51,4 @@ jobs:
         if: always() && matrix.api-level == 29
         with:
           name: release-smoke-logcat-api29
-          path: release-smoke-logcat.txt
+          path: release-smoke-*.txt

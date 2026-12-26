@@ -35,11 +35,26 @@ wait_displayed() {
   return 1
 }
 
+diag() {
+  adb logcat -d > release-smoke-logcat.txt 2>/dev/null || true
+  {
+    echo "== ACTIVITIES"
+    adb shell dumpsys activity activities 2>&1 | grep -E "mResumedActivity|topResumedActivity|ActivityRecord|state=|visible=|TaskRecord" | head -80 || true
+    echo "== WINDOWS"
+    adb shell dumpsys window windows 2>&1 | grep -E "mCurrentFocus|mFocusedApp|Window #|isVisible|mHasSurface" | head -80 || true
+    echo "== TOP"
+    adb shell dumpsys activity top 2>&1 | head -60 || true
+    echo "== THREADS"
+    adb shell pidof com.vals34.magic 2>&1 || true
+    adb shell top -b -n 1 -o PID,TID,CPU%,RES,NAME 2>/dev/null | head -25 || true
+  } > release-smoke-diag.txt
+}
+
 adb logcat -c
 adb shell am start -n com.vals34.magic/.ui.GalleryActivity
-wait_displayed GalleryActivity 45
+if ! wait_displayed GalleryActivity 45; then diag; exit 1; fi
 adb shell am start -n com.vals34.magic/.ui.MainActivity
-wait_displayed MainActivity 45
+if ! wait_displayed MainActivity 45; then diag; exit 1; fi
 if ! adb shell pidof com.vals34.magic >/dev/null 2>&1; then
   echo "ÉCHEC : le processus com.vals34.magic n'existe plus à la fin de l'essai" >&2
   adb logcat -d > release-smoke-logcat.txt || true
