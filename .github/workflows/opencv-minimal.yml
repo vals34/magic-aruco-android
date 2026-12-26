@@ -57,7 +57,7 @@ jobs:
             --sdk_path "$ANDROID_HOME" \
             --use_android_buildtools \
             --no_samples_build --no_kotlin \
-            --modules_list "core,imgproc,flann,features2d,calib3d,objdetect,video"
+            --modules_list "core,imgproc,flann,features2d,calib3d,objdetect,video,java"
       - name: Assemblage de l'AAR réduit + classement 16 Ko
         run: |
           set -euo pipefail
