@@ -116,11 +116,25 @@ class TrackAnalyzer(
         var lastWasTracked = HashMap<Int, Boolean>()
         val lastDetectedUs = HashMap<Int, Long>()
         val detectedCount = HashMap<Int, Int>()
+        // PROPRIÉTÉ DES TAMPONS : la source (FrameSource.nextGray) peut réutiliser et écraser son
+        // tampon au prochain appel. TrackAnalyzer possède donc DEUX tampons (prev et le tampon
+        // courant, échangés à chaque image) et y copie le plan Y reçu (System.arraycopy/par ligne,
+        // aucune allocation par image). prev reste intact pendant tout le traitement de l'image
+        // courante (détection, flux optique) puis devient le tampon libre de l'image suivante.
+        var spare: ByteArray? = null
         while (true) {
             if (isCancelled()) throw CancellationException("analyse annulée")
             val (t, raw) = source.nextGray() ?: break
-            // Copie : la source peut réutiliser son buffer, et le suivi a besoin de l'image précédente.
-            val frame = if (tracker != null) GrayFrame(raw.width, raw.height, raw.data.copyOf(), raw.rowStride) else raw
+            val need = raw.width * raw.height
+            val dest = spare?.takeIf { it.size == need } ?: ByteArray(need)
+            if (raw.rowStride == raw.width && raw.data.size == need) {
+                System.arraycopy(raw.data, 0, dest, 0, need)
+            } else {
+                for (y in 0 until raw.height) {
+                    System.arraycopy(raw.data, y * raw.rowStride, dest, y * raw.width, raw.width)
+                }
+            }
+            val frame = GrayFrame(raw.width, raw.height, dest, raw.width)
             val dets = detector.detect(frame)
             val list = ArrayList<TrackBuilder.Obs>(dets.size + 2)
             val nowQuad = HashMap<Int, Quad>()
@@ -152,6 +166,7 @@ class TrackAnalyzer(
             }
             lastQuad = nowQuad
             lastWasTracked = nowTracked
+            spare = prev?.data?.takeIf { it.size == frame.data.size }
             prev = frame
             obs.add(list)
             pts.add(t)
