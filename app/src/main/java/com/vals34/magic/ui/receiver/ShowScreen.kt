@@ -64,7 +64,7 @@ fun ShowScreen(
 ) {
     val show = ui.show
     if (show is ShowState.Ready) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).testTag("show-player")) {
             player(show.video)
         }
         return

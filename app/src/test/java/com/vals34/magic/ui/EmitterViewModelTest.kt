@@ -121,4 +121,21 @@ class EmitterViewModelTest {
         assertTrue("nouvel identifiant", second.id != first.id)
         assertEquals(first.slots, second.slots)
     }
+
+    @Test
+    fun errorStatusDuringSendKeepsRenderFailedAndReplayUsesNewId() {
+        val (d, v) = vm()
+        v.connectCode("482915")
+        v.pickCard("QH")
+        v.setText("Paris")
+        // Le statut Error arrive pendant le send() (avant l'accusé de fin d'envoi).
+        d.emitter.duringSend = { d.emitter.receiverStatus.tryEmit(ReceiverStatus.Error("rendu raté")) }
+        v.send()
+        assertEquals(Delivery.RECEIVED, v.ui.value.delivery)
+        assertTrue("l'erreur reçue pendant l'envoi ne doit pas être effacée", v.ui.value.renderFailed)
+        d.emitter.duringSend = null
+        v.replay()
+        assertEquals(2, d.emitter.sent.size)
+        assertTrue("nouvel identifiant", d.emitter.sent[0].id != d.emitter.sent[1].id)
+    }
 }

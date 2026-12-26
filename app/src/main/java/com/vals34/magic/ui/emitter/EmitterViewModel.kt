@@ -123,17 +123,24 @@ class EmitterViewModel(deps: MagicDeps, private val newId: () -> String = { Pred
     }
 
     private fun deliver(p: Prediction) {
+        val previousFailed = _ui.value.renderFailed
+        // Remis à false AVANT l'envoi : une erreur qui arrive pendant l'envoi reste vraie.
         _ui.update {
             it.copy(
                 delivery = Delivery.SENDING,
                 deliveryError = null,
+                renderFailed = false,
             )
         }
         viewModelScope.launch {
             val r = runCatching { endpoint.send(p) }.getOrElse { Result.failure(it) }
             _ui.update {
-                if (r.isSuccess) it.copy(delivery = Delivery.RECEIVED, lastSent = p, renderFailed = false)
-                else it.copy(delivery = Delivery.FAILED, deliveryError = explainSendError(r.exceptionOrNull()))
+                if (r.isSuccess) it.copy(delivery = Delivery.RECEIVED, lastSent = p)
+                else it.copy(
+                    delivery = Delivery.FAILED,
+                    deliveryError = explainSendError(r.exceptionOrNull()),
+                    renderFailed = previousFailed || it.renderFailed,
+                )
             }
         }
     }

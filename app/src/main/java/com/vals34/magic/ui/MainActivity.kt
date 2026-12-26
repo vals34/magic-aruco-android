@@ -199,8 +199,10 @@ fun MagicApp(deps: MagicDeps, entry: Entry = Entry.OPERATOR) {
                     onSolo = { nav.navigate(Routes.MANUAL) },
                 )
             }
-            composable(Routes.SHOW) { ShowRoute(deps, onManualTest = { nav.navigate(Routes.MANUAL) }) { if (!nav.popBackStack()) nav.goHome(Role.RECEIVER) } }
-            composable(Routes.PREFLIGHT) { PreflightRoute(deps, nav) }
+            composable(Routes.SHOW) { entry ->
+                ShowRoute(deps, nav, entry, onManualTest = { nav.navigate(Routes.MANUAL) }) { if (!nav.popBackStack()) nav.goHome(Role.RECEIVER) }
+            }
+            composable(Routes.PREFLIGHT) { entry -> PreflightRoute(deps, nav, entry) }
             composable(Routes.SETTINGS) {
                 val ctx = LocalContext.current
                 val setup = setupVm(deps)
@@ -280,6 +282,10 @@ private fun NavHostController.goHome(role: Role) {
     navigate(Routes.home(role)) { popUpTo(0) { inclusive = true } }
 }
 
+@Composable
+private fun entryShowVm(deps: MagicDeps, entry: androidx.navigation.NavBackStackEntry): ShowViewModel =
+    viewModel<ShowViewModel>(viewModelStoreOwner = entry, factory = viewModelFactory { initializer { ShowViewModel(deps) } })
+
 /** VM de préparation partagé par les écrans du récepteur (portée : activité). */
 @Composable
 private fun setupVm(deps: MagicDeps): SetupViewModel {
@@ -321,21 +327,18 @@ private fun ReceiverHomeRoute(deps: MagicDeps, nav: NavHostController) {
 }
 
 @Composable
-private fun PreflightRoute(deps: MagicDeps, nav: NavHostController) {
+private fun PreflightRoute(deps: MagicDeps, nav: NavHostController, entry: androidx.navigation.NavBackStackEntry) {
+    // UN SEUL ShowViewModel pour la vérification et le mode show, rattaché à l'entrée PREFLIGHT :
+    // il démarre l'écoute, collecte les prédictions et publie l'état ; onCleared() la libère.
+    val showVm = entryShowVm(deps, entry)
+    val showUi by showVm.ui.collectAsStateWithLifecycle()
     val setup = setupVm(deps)
     val ui by setup.ui.collectAsStateWithLifecycle()
     val settings by deps.settings.settings.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val endpoint = remember { deps.receiverEndpoint() }
-    val link by endpoint.state.collectAsStateWithLifecycle()
-    var pairing by remember { mutableStateOf<com.vals34.magic.link.PairingInfo?>(null) }
     var resumeTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    // L'écoute démarre dès la vérification (même serveur partagé que ShowViewModel, sans second serveur).
-    LaunchedEffect(Unit) {
-        runCatching { endpoint.start() }.onSuccess { pairing = it }
-        setup.refresh()
-    }
+    LaunchedEffect(Unit) { setup.refresh() }
     // Au retour sur l'écran (réglages, chargeur branché…), tout est relu.
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -381,7 +384,7 @@ private fun PreflightRoute(deps: MagicDeps, nav: NavHostController) {
         ignoresBatteryOptimizations = ignores,
         pinEnabled = settings.askCode,
         pinIsDefault = settings.codeMatches(com.vals34.magic.data.CodeHash.DEFAULT_CODE),
-        linkPaired = link is com.vals34.magic.link.LinkState.Connected,
+        linkPaired = showUi.link is com.vals34.magic.link.LinkState.Connected,
     )
     val checks = com.vals34.magic.show.PreflightRules.evaluate(input)
     com.vals34.magic.ui.receiver.PreflightScreen(
@@ -398,7 +401,7 @@ private fun PreflightRoute(deps: MagicDeps, nav: NavHostController) {
         },
         onStart = { nav.navigate(Routes.SHOW) },
         onBack = { nav.popBackStack() },
-        pairing = pairing.takeIf { link !is com.vals34.magic.link.LinkState.Connected },
+        pairing = showUi.pairing.takeIf { showUi.link !is com.vals34.magic.link.LinkState.Connected },
         qr = { p -> runCatching { BarcodeEncoder().encodeBitmap(p.toQrPayload(), BarcodeFormat.QR_CODE, 512, 512) }.getOrNull() },
     )
 }
@@ -434,8 +437,19 @@ private fun sharePdf(ctx: Context, pdf: MarkerSheetPdf): String? = runCatching {
 }.getOrElse { "PDF impossible : ${it.message ?: "module :vision pas encore intégré"}" }
 
 @Composable
-private fun ShowRoute(deps: MagicDeps, onManualTest: () -> Unit, onExit: () -> Unit) {
-    val vm = showVm(deps)
+private fun ShowRoute(
+    deps: MagicDeps,
+    nav: NavHostController,
+    entry: androidx.navigation.NavBackStackEntry,
+    onManualTest: () -> Unit,
+    onExit: () -> Unit,
+) {
+    // Reprend le ShowViewModel de l'entrée PREFLIGHT si elle est dans la pile (même écoute, même
+    // rendu, pas de second collecteur) ; sinon crée le sien comme avant.
+    val preflight = remember(nav, entry) {
+        runCatching { nav.getBackStackEntry(Routes.PREFLIGHT) }.getOrNull()
+    }
+    val vm = if (preflight != null) entryShowVm(deps, preflight) else showVm(deps)
     val ui by vm.ui.collectAsStateWithLifecycle()
     val view = LocalView.current
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
