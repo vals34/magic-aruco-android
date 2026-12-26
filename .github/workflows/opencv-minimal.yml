@@ -35,9 +35,11 @@ jobs:
         id: cache-aar
         with:
           path: opencv-minimal-4.14.0.aar
-          key: opencv-minimal-${{ github.sha }}-${{ github.event.inputs.rebuild == 'true' && github.run_id || 'reuse' }}-v4
+          key: opencv-minimal-4.14.0-options-v5
+          restore-keys: |
+            opencv-minimal-
       - name: Sources OpenCV officielles 4.14.0 (commit d'étiquette vérifié)
-        if: steps.cache-aar.outputs.cache-hit != 'true'
+        if: steps.cache-aar.outputs.cache-matched-key == ''
         run: |
           set -euo pipefail
           EXPECTED=0654a42e19215ef25b1d367d822f3c630447e7c7
@@ -50,7 +52,7 @@ jobs:
           test "$ACTUAL" = "$EXPECTED"
           grep -n "CV_VERSION_MAJOR\|CV_VERSION_MINOR\|CV_VERSION_REVISION" opencv-src/modules/core/include/opencv2/core/version.hpp | head -5
       - name: Configuration (4 ABI, alignement 16 Ko, formats inutiles coupés)
-        if: steps.cache-aar.outputs.cache-hit != 'true'
+        if: steps.cache-aar.outputs.cache-matched-key == ''
         run: |
           cat > ndk-16k.config.py <<'EOF'
           FORMATS = dict(
@@ -74,7 +76,7 @@ jobs:
           ]
           EOF
       - name: Compilation OpenCV réduite (core imgproc flann features2d calib3d objdetect video imgcodecs videoio + Java)
-        if: steps.cache-aar.outputs.cache-hit != 'true'
+        if: steps.cache-aar.outputs.cache-matched-key == ''
         run: |
           set -euo pipefail
           python3 opencv-src/platforms/android/build_sdk.py opencv-build opencv-src \
@@ -85,7 +87,7 @@ jobs:
             --no_samples_build --no_kotlin \
             --modules_list "core,imgproc,flann,features2d,calib3d,objdetect,video,imgcodecs,videoio,java"
       - name: Assemblage de l'AAR réduit + classement 16 Ko
-        if: steps.cache-aar.outputs.cache-hit != 'true'
+        if: steps.cache-aar.outputs.cache-matched-key == ''
         run: |
           set -euo pipefail
           SDK=opencv-build/OpenCV-android-sdk/sdk

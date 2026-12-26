@@ -24,7 +24,7 @@ class OpencvParityDumpTest {
     @Test
     fun dumpDetectionParity() = runBlocking {
         val inst = InstrumentationRegistry.getInstrumentation()
-        val args = inst.arguments
+        val args = InstrumentationRegistry.getArguments()
         val clipPath = args.getString("clipPath") ?: error("argument clipPath manquant")
         val dumpName = args.getString("dumpName") ?: "opencv-parity.txt"
         val ctx = inst.targetContext
