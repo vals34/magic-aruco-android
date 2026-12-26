@@ -13,11 +13,14 @@ run_dump() {
   local args=()
   if [ -n "$aar_prop" ]; then args+=("-PmagicOpencvAar=$aar_prop"); fi
   ./gradlew --max-workers=3 "${args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest >/dev/null
-  adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
+  local debug_apk=app/build/outputs/apk/debug/app-x86_64-debug.apk
+  test -f "$debug_apk"
+  test -f app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  adb install -r "$debug_apk" >/dev/null
   adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
   adb shell mkdir -p "$REMOTE_DIR"
   local libhash
-  libhash="$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libopencv_java4.so | sha256sum | cut -d' ' -f1)"
+  libhash="$(unzip -p "$debug_apk" lib/x86_64/libopencv_java4.so | sha256sum | cut -d' ' -f1)"
   echo "$libhash" > "parity-out/$out.libsha"
   echo "$variant $name : libopencv dans l'APK = $libhash"
   adb shell rm -f "$REMOTE_DIR/$out"
@@ -93,7 +96,9 @@ for clip in testkit/clips/6x6_nishant2_handheld_fast.mp4 testkit/clips/6x6_nisha
 
   # Installation de l'officiel + dossier lisible par l'app, puis copie de la vidéo.
   ./gradlew --max-workers=3 :app:assembleDebug :app:assembleDebugAndroidTest >/dev/null
-  adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
+  test -f app/build/outputs/apk/debug/app-x86_64-debug.apk
+  test -f app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk >/dev/null
   adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
   adb shell mkdir -p "$REMOTE_DIR"
   adb push "$clip" "$REMOTE_DIR/$name" >/dev/null
