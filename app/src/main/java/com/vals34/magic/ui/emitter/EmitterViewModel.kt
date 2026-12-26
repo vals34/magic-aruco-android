@@ -45,6 +45,7 @@ class EmitterViewModel(
     deps: MagicDeps,
     private val newId: () -> String = { PredictionRules.newId() },
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
 ) : ViewModel() {
     private val endpoint = deps.emitterEndpoint()
     private val parse = deps::parsePairing
@@ -55,7 +56,7 @@ class EmitterViewModel(
     // Suivi du temps restant de rendu (émetteur seulement).
     private var renderStartMs: Long? = null
     private var lastShownSeconds: Int? = null
-    private var lastRenderMs: Long? = null
+    private var lastRenderMs: Long? = settings.settings.value.lastRenderMs
     // Décompte d'envoi automatique de carte (2 s).
     private var autoSendJob: kotlinx.coroutines.Job? = null
 
@@ -102,7 +103,11 @@ class EmitterViewModel(
                 res.text
             }
             ReceiverStatus.Ready -> {
-                renderStartMs?.let { lastRenderMs = (t - it).coerceAtLeast(0L) }
+                renderStartMs?.let { start ->
+                    val duration = (t - start).coerceAtLeast(0L)
+                    lastRenderMs = duration
+                    persistLastRender(duration)
+                }
                 renderStartMs = null
                 lastShownSeconds = null
                 null
@@ -112,6 +117,13 @@ class EmitterViewModel(
                 lastShownSeconds = null
                 null
             }
+        }
+    }
+
+    /** Écriture hors du fil principal : durée du dernier rendu conservée entre deux lancements. */
+    private fun persistLastRender(durationMs: Long) {
+        viewModelScope.launch(ioDispatcher) {
+            settings.update { it.copy(lastRenderMs = durationMs) }
         }
     }
 

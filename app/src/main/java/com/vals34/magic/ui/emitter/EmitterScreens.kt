@@ -2,8 +2,11 @@ package com.vals34.magic.ui.emitter
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -41,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.vals34.magic.link.ContentType
 import com.vals34.magic.link.LinkState
 import com.vals34.magic.link.ReceiverStatus
+import com.vals34.magic.markerLabel
 import com.vals34.magic.overlay.Cards
 import com.vals34.magic.show.ErrorReport
 import com.vals34.magic.ui.components.CardPicker
@@ -102,6 +108,7 @@ fun receiverLine(ui: EmitterUi, status: StatusColors): Pair<androidx.compose.ui.
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EmitterInputScreen(
     ui: EmitterUi,
@@ -185,12 +192,20 @@ fun EmitterInputScreen(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Marqueur", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 for (i in 0 until 4) {
                     val c = ui.contents[i]
                     FilterChip(
                         selected = ui.selectedSlot == i, onClick = { onSlot(i) },
-                        label = { Text(com.vals34.magic.markerLabel(i) + (c?.let { " · " + label(it.type, it.value) } ?: "")) },
+                        label = { Text("${i + 1}" + (c?.let { " · " + label(it.type, it.value) } ?: "")) },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics { contentDescription = markerLabel(i) }
+                            .testTag("emitter-slot-${i + 1}"),
                     )
                 }
             }

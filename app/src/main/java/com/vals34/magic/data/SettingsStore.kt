@@ -18,6 +18,8 @@ data class AppSettings(
     val debugCorners: Boolean = false,
     /** Émetteur : envoi automatique de la carte après un décompte de 2 s (désactivé par défaut). */
     val autoSendCard: Boolean = false,
+    /** Émetteur : durée du dernier rendu réussi (ms), pour l'estimation avant 10 %. */
+    val lastRenderMs: Long? = null,
 ) {
     fun codeMatches(code: String): Boolean = CodeHash.of(code) == codeHash
 }
@@ -52,6 +54,7 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
         codeHash = prefs.getString(KEY_CODE_HASH, null) ?: CodeHash.of(CodeHash.DEFAULT_CODE),
         debugCorners = prefs.getBoolean(KEY_DEBUG, false),
         autoSendCard = prefs.getBoolean(KEY_AUTO_SEND_CARD, false),
+        lastRenderMs = if (prefs.contains(KEY_LAST_RENDER_MS)) prefs.getLong(KEY_LAST_RENDER_MS, 0L) else null,
     )
 
     override fun update(transform: (AppSettings) -> AppSettings) {
@@ -64,6 +67,7 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
             .putString(KEY_CODE_HASH, next.codeHash)
             .putBoolean(KEY_DEBUG, next.debugCorners)
             .putBoolean(KEY_AUTO_SEND_CARD, next.autoSendCard)
+            .also { e -> next.lastRenderMs?.let { e.putLong(KEY_LAST_RENDER_MS, it) } ?: e.remove(KEY_LAST_RENDER_MS) }
             .apply()
         state.value = next
     }
@@ -77,6 +81,7 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
         const val KEY_CODE_HASH = "code_hash"
         const val KEY_DEBUG = "debug_corners"
         const val KEY_AUTO_SEND_CARD = "auto_send_card"
+        const val KEY_LAST_RENDER_MS = "last_render_ms"
     }
 }
 

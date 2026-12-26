@@ -163,6 +163,21 @@ class ScreenshotTest {
         )
     }
 
+    @Test fun s21_fourContents() = shot("21-emetteur-quatre-contenus", dim = true) {
+        EmitterInputScreen(
+            EmitterUi(
+                link = LinkState.Connected("récepteur"),
+                contents = mapOf(
+                    0 to SlotContent(0, ContentType.CARD, "QH"),
+                    1 to SlotContent(1, ContentType.CARD, "AS"),
+                    2 to SlotContent(2, ContentType.NUMBER, "42"),
+                    3 to SlotContent(3, ContentType.TEXT, "Un texte très long qui doit tenir"),
+                ),
+            ),
+            {}, {}, {}, {}, {}, {}, {}, {}, dim = true,
+        )
+    }
+
     private fun qrBitmap(): Bitmap? = runCatching {
         com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap("magic://192.168.1.20:8742?c=482915&k=exemple", com.google.zxing.BarcodeFormat.QR_CODE, 512, 512)
     }.getOrNull()

@@ -27,7 +27,10 @@ object RenderEta {
         }) ?: return EtaResult(PREPARING, null)
         if (rawMs <= 1_000L) return EtaResult(ALMOST, null)
         var seconds = ceil(rawMs / 1000.0).toInt().coerceAtLeast(1)
-        if (previousSeconds != null && seconds > previousSeconds) seconds = previousSeconds
+        // Remontée d'au plus 2 s : on garde la valeur affichée ; au-delà : on affiche la nouvelle.
+        if (previousSeconds != null && seconds > previousSeconds && seconds - previousSeconds <= 2) {
+            seconds = previousSeconds
+        }
         return EtaResult("$seconds s", seconds)
     }
 }

@@ -81,4 +81,35 @@ class EmitterEtaTest {
         d.emitter.state.value = LinkState.Stopped
         assertNull(v.ui.value.eta)
     }
+
+    @Test
+    fun lastRenderDurationIsPersistedAndReusedWithoutReplayOverwrite() {
+        val store = InMemorySettingsStore(AppSettings(role = com.vals34.magic.data.Role.EMITTER))
+        val d = FakeDeps(tmp.newFolder(), store)
+        var clock = 1_000L
+        var n = 0
+        val v = EmitterViewModel(d, { "id${++n}" }, { clock }, ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined)
+        v.connectCode("482915")
+        v.pickCard("AH")
+        v.send()
+        d.emitter.receiverStatus.tryEmit(ReceiverStatus.Rendering(0.5f)) // début à 1 s
+        clock = 4_000L
+        d.emitter.receiverStatus.tryEmit(ReceiverStatus.Ready)
+        org.junit.Assert.assertEquals(3_000L, store.settings.value.lastRenderMs)
+
+        // Renvoi du même identifiant (aucun rendu refait) : la durée n'est pas écrasée.
+        v.replay()
+        clock = 100_000L
+        d.emitter.receiverStatus.tryEmit(ReceiverStatus.Ready)
+        org.junit.Assert.assertEquals(3_000L, store.settings.value.lastRenderMs)
+
+        // Nouveau ViewModel sur le même stockage : la durée est retrouvée et sert avant 10 %.
+        val v2 = EmitterViewModel(d, { "x" }, { clock }, ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined)
+        v2.connectCode("482915")
+        v2.pickCard("AH")
+        v2.send()
+        clock = 100_000L
+        d.emitter.receiverStatus.tryEmit(ReceiverStatus.Rendering(0.05f))
+        org.junit.Assert.assertEquals("3 s", v2.ui.value.eta)
+    }
 }
