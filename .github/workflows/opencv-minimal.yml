@@ -35,7 +35,7 @@ jobs:
         id: cache-aar
         with:
           path: opencv-minimal-4.14.0.aar
-          key: opencv-minimal-${{ github.sha }}-${{ github.event.inputs.rebuild == 'true' && github.run_id || 'reuse' }}-v3
+          key: opencv-minimal-${{ github.sha }}-${{ github.event.inputs.rebuild == 'true' && github.run_id || 'reuse' }}-v4
       - name: Sources OpenCV officielles 4.14.0 (commit d'étiquette vérifié)
         if: steps.cache-aar.outputs.cache-hit != 'true'
         run: |
@@ -89,26 +89,23 @@ jobs:
         run: |
           set -euo pipefail
           SDK=opencv-build/OpenCV-android-sdk/sdk
-          mkdir -p aar/jni classes stub/org/opencv
+          BUILT_AAR=opencv-build/o4a/opencv_android/opencv/build/outputs/aar/opencv-release.aar
+          test -f "$BUILT_AAR"
+          mkdir -p aar/jni built-aar
           cp -r "$SDK/native/libs/"* aar/jni/
-          printf 'package org.opencv; public final class BuildConfig { public static final boolean DEBUG = false; }\n' > stub/org/opencv/BuildConfig.java
-          printf 'package org.opencv; public final class R {}\n' > stub/org/opencv/R.java
-          find "$SDK/java/src" stub -name '*.java' > sources.txt
-          javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
-            -classpath "$ANDROID_HOME/platforms/android-35/android.jar" \
-            -d classes @sources.txt
-          (cd classes && jar cf ../aar/classes.jar .)
-          cat > aar/AndroidManifest.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.opencv">
-              <uses-sdk android:minSdkVersion="21" />
-          </manifest>
-          EOF
+          (cd built-aar && jar xf "$PWD/../$BUILT_AAR")
+          cp built-aar/classes.jar aar/classes.jar
+          cp built-aar/AndroidManifest.xml aar/AndroidManifest.xml
+          if [ -d built-aar/res ]; then cp -r built-aar/res aar/res; fi
+          if [ -f built-aar/R.txt ]; then cp built-aar/R.txt aar/R.txt; fi
           (cd aar && zip -q -r ../opencv-minimal-unsigned.aar .)
           ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
           "$ZIPALIGN" -P 16 -f 4 opencv-minimal-unsigned.aar opencv-minimal-4.14.0.aar
           "$ZIPALIGN" -c -P 16 -v 4 opencv-minimal-4.14.0.aar | tail -3
           echo "AAR réduit : $(stat -c %s opencv-minimal-4.14.0.aar) octets"
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            echo "-- $abi : $(stat -c %s aar/jni/$abi/libopencv_java4.so) octets"
+          done
       - name: Rapport poids / alignement / preuve APK (officiel vs réduit)
         run: |
           set -euo pipefail
